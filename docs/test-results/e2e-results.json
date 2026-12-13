@@ -1,0 +1,512 @@
+[
+ {
+  "check": "desktop admin /admin: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/students: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/students/1: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/payments: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /scanner: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/meals: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/attendance: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/reports: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/notifications: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/users: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/settings: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /admin/audit: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /inbox: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop admin /account: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop staff /scanner: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop staff /meals-today: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop staff /inbox: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop staff /account: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me/qr: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me/payments: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me/meals: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me/profile: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "desktop student /me/notifications: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/students: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/students/1: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/payments: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /scanner: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/meals: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/attendance: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/reports: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/notifications: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/users: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/settings: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /admin/audit: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /inbox: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile admin /account: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile staff /scanner: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile staff /meals-today: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile staff /inbox: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile staff /account: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me/qr: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me/payments: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me/meals: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me/profile: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "mobile student /me/notifications: renders, no JS errors, no overflow",
+  "pass": true,
+  "detail": "overflow=0 []"
+ },
+ {
+  "check": "role guard: staff redirected from /admin/settings",
+  "pass": true,
+  "detail": "http://localhost:4100/scanner"
+ },
+ {
+  "check": "role guard: student redirected from /admin/settings",
+  "pass": true,
+  "detail": "http://localhost:4100/me"
+ },
+ {
+  "check": "register: empty form shows field errors",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "register: mismatched confirm caught",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "register: success screen",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "pending student sees review banner",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "test setup: open a dinner window around now",
+  "pass": true,
+  "detail": "{\"institution_name\":\"University Dining Services\",\"academic_year\":\"2026/2027\",\"timezone\":\"Africa/Kigali\",\"currency\":\"RWF\""
+ },
+ {
+  "check": "admin: pending filter lists new registration",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "admin: approve -> Approved badge",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "payment modal prefills balance",
+  "pass": true,
+  "detail": "30000"
+ },
+ {
+  "check": "duplicate reference rejected in UI",
+  "pass": true,
+  "detail": "Record a payment\nA payment with reference MP20261084RK6P has already been recorded. Check the payment history before recording it again.\n\nStudent: Bosco Test Mu"
+ },
+ {
+  "check": "overpayment rejected in UI",
+  "pass": true,
+  "detail": "Record a payment\nAmount exceeds the remaining balance of 30,000 RWF for September 2026.\n\nStudent: Bosco Test Mugabo (2026QA777)\n\nMonth *\nOctober 2026\nSeptember 2026\nAugust 2026\nJuly 2026\nAmount (RWF) "
+ },
+ {
+  "check": "payment recorded -> student ACTIVE",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "QR code issued automatically",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "suspended student has no live QR",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "scan paid student -> Meal approved",
+  "pass": true,
+  "detail": "Meal approved"
+ },
+ {
+  "check": "second scan same meal -> Already served",
+  "pass": true,
+  "detail": "Already served"
+ },
+ {
+  "check": "lunch-only plan at dinner -> Not in meal plan",
+  "pass": true,
+  "detail": "Not in meal plan"
+ },
+ {
+  "check": "dinner-only student at dinner -> approved or already served",
+  "pass": true,
+  "detail": "Already served"
+ },
+ {
+  "check": "forged code -> Invalid QR code",
+  "pass": true,
+  "detail": "Invalid QR code"
+ },
+ {
+  "check": "random QR content -> Invalid QR code",
+  "pass": true,
+  "detail": "Invalid QR code"
+ },
+ {
+  "check": "overdue student -> Payment overdue",
+  "pass": true,
+  "detail": "Payment overdue"
+ },
+ {
+  "check": "session history lists scans",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "staff today's meals shows the new meal",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "staff blocked from admin API",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "scanner page: no console errors",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "camera mode degrades gracefully w/o camera",
+  "pass": true,
+  "detail": "Meal scanner\n\nDinner is being served \u00b7 20:03 campus time\n\n6\n\nLunches today\n\n3\n\nDinners today\n\nUSB scanner / keyboard\nCam"
+ },
+ {
+  "check": "student home: can eat this month",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "student home: dinner collected today",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "student QR renders",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "student cannot read other students",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "student notified of payment",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "student pages: no console errors",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "refund requires a reason",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "refund applied -> payment shows Refunded",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "full refund -> month status REFUNDED",
+  "pass": true,
+  "detail": "REFUNDED"
+ },
+ {
+  "check": "after refund scanner refuses (already served beats payment? no: payment checked first)",
+  "pass": true,
+  "detail": "PAYMENT_NOT_VALID"
+ },
+ {
+  "check": "monthly report preview",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "payments report: CSV + PDF download",
+  "pass": true,
+  "detail": "payments-2026-09.csv, payments-2026-09.pdf"
+ },
+ {
+  "check": "meals report: CSV + PDF download",
+  "pass": true,
+  "detail": "meals-2026-09-21-to-2026-09-27.csv, meals-2026-09-21-to-2026-09-27.pdf"
+ },
+ {
+  "check": "attendance report: CSV + PDF download",
+  "pass": true,
+  "detail": "attendance-2026-09-21-to-2026-09-27.csv, attendance-2026-09-21-to-2026-09-27.pdf"
+ },
+ {
+  "check": "monthly report: CSV + PDF download",
+  "pass": true,
+  "detail": "monthly-2026-09.csv, monthly-2026-09.pdf"
+ },
+ {
+  "check": "broadcast sent",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "run reminders (idempotent)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "settings: invalid lunch window rejected",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "settings: valid change saved",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "user created with temporary password",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "new staff can sign in with temp password",
+  "pass": true,
+  "detail": "http://localhost:4100/scanner"
+ },
+ {
+  "check": "audit contains 'Payment refunded'",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "audit contains 'Meal scan'",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "audit contains 'Settings updated'",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "audit contains 'Student status changed'",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "audit contains 'Payment recorded'",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "admin pages: no JS errors (4xx from deliberate bad input excluded)",
+  "pass": true,
+  "detail": ""
+ }
+]

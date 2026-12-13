@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: campus-meals
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix server && npm install --include=dev --prefix client && npm run build --prefix client
+    startCommand: npm run seed --prefix server && npm start --prefix server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DB_PATH
+        value: /tmp/campus-meals.db
+      - key: QR_SECRET
+        generateValue: true

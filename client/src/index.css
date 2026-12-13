@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-surface text-slate-900 antialiased; font-feature-settings: 'tnum' 0; }
+  .tabular-nums, td, [data-num] { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline-color: #1D5FD1; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}

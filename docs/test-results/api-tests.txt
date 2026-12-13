@@ -1,0 +1,102 @@
+
+> campus-meals-server@1.0.0 test
+> node --test --test-reporter=spec tests/system.test.js
+
+▶ Authentication & authorisation
+  ✔ admin, staff and invalid logins (131.590125ms)
+  ✔ unauthenticated requests are rejected (15.279667ms)
+  ✔ state-changing requests need the CSRF header (4.204835ms)
+  ✔ role restrictions: staff cannot use admin APIs (25.443498ms)
+  ✔ account locks after 5 failed attempts (293.230014ms)
+  ✔ sessions expire server-side (161.599346ms)
+  ✔ logout revokes the session server-side (162.078193ms)
+✔ Authentication & authorisation (907.910795ms)
+▶ Registration and approval workflow
+  ✔ admin creates the September 2026 plan (76.635909ms)
+  ✔ student self-registers and is PENDING; cannot pay or be scanned yet (151.391187ms)
+  ✔ registration validation and duplicate protection (50.531289ms)
+  ✔ admin approves: status APPROVED and the month is billed (6.604769ms)
+  ✔ admin registers more students directly (approved with a temporary password) (200.964924ms)
+  ✔ invalid status transitions are refused and deactivation needs a reason (8.946929ms)
+✔ Registration and approval workflow (498.06988ms)
+▶ Payments
+  ✔ full payment → PAID, account ACTIVE, QR issued, student notified (14.711548ms)
+  ✔ double-click protection: same Idempotency-Key returns the same payment (13.024566ms)
+  ✔ duplicate transaction reference is rejected (3.600946ms)
+  ✔ paying an already fully paid month is rejected (8.13479ms)
+  ✔ partial payments, balances and percentage; overpayment refused (17.08959ms)
+  ✔ input validation: non-cash needs reference, no negative / future / fractional amounts (22.6633ms)
+  ✔ lunch-only student pays their own (lower) fee; partial student pays half (14.633303ms)
+  ✔ amount-due change needs a reason, is audited, cannot go below what was paid (13.20914ms)
+  ✔ refund recalculates the balance and status (102.059525ms)
+  ✔ students cannot record or change payments (60.54511ms)
+✔ Payments (275.358553ms)
+▶ QR codes
+  ✔ student sees own QR; payload contains no personal data (126.969188ms)
+  ✔ student without an active account has no QR; students cannot read others' QR (137.587432ms)
+  ✔ B and lunch-only QR fetched by admin (123.573134ms)
+✔ QR codes (388.440672ms)
+▶ Meal scanning
+  ✔ lunch at 12:15 is approved and recorded (9.084833ms)
+  ✔ second lunch scan at 12:20 is rejected: already served (4.840908ms)
+  ✔ five simultaneous scans of one code produce exactly one meal (16.351415ms)
+  ✔ dinner the same day is approved (lunch and dinner are separate meals) (4.226196ms)
+  ✔ second dinner is rejected (3.795957ms)
+  ✔ next day lunch is allowed again (4.056841ms)
+  ✔ outside meal time is rejected and nothing is recorded (12.094301ms)
+  ✔ unpaid and partially-paid students are rejected (9.207656ms)
+  ✔ partial payments can be allowed by an admin setting (11.124702ms)
+  ✔ overdue payment is rejected after the grace period (5.056534ms)
+  ✔ meal not in the student's plan is rejected (5.812163ms)
+  ✔ invalid, malformed and forged QR codes are rejected (19.903636ms)
+  ✔ inactive student is rejected (40.557384ms)
+  ✔ regenerated QR code invalidates the previous one (31.723457ms)
+  ✔ expired QR token is rejected (3.325325ms)
+  ✔ students cannot scan (49.464231ms)
+  ✔ every attempt is logged; only approvals create meal records (0.547164ms)
+  ✔ admin can move the lunch window; scanning follows the new rule (24.752864ms)
+  ✔ disabled dinner service is refused (11.991904ms)
+  ✔ staff see only today's meal records (5.850021ms)
+✔ Meal scanning (274.864586ms)
+▶ Reports and dashboard
+  ✔ payment report totals and balances are correct (5.483072ms)
+  ✔ meal report counts match the database (8.339034ms)
+  ✔ monthly report is internally consistent (8.253668ms)
+  ✔ attendance for a day lists present and absent active students (28.409935ms)
+  ✔ CSV and PDF exports (33.394838ms)
+  ✔ dashboard numbers match the database (5.979061ms)
+✔ Reports and dashboard (90.242763ms)
+▶ Notifications and reminders
+  ✔ due-soon reminder fires once, even when the job runs twice (59.745546ms)
+  ✔ student reads and marks notifications (47.954728ms)
+  ✔ broadcast to unpaid students (5.623913ms)
+✔ Notifications and reminders (113.587029ms)
+▶ Student portal and security
+  ✔ student overview shows plan, balance and history for themselves only (50.933531ms)
+  ✔ student can update phone but not their status or plan (46.971335ms)
+  ✔ malicious input is handled safely (72.691832ms)
+  ✔ CSV export neutralises spreadsheet formulas (50.261007ms)
+  ✔ unknown API routes return JSON 404 (3.040795ms)
+  ✔ admin cannot deactivate themselves; deactivated staff are signed out (136.110478ms)
+  ✔ audit log records who did what (4.273612ms)
+✔ Student portal and security (364.871316ms)
+▶ Database integrity
+  ✔ no foreign-key violations and SQLite integrity OK (1.0984ms)
+  ✔ stored amount_paid always equals the sum of completed payments (0.24151ms)
+  ✔ no duplicate meals per student/day/type; attendance matches meals (0.261607ms)
+  ✔ database refuses a duplicate meal even if code is bypassed (0.87045ms)
+✔ Database integrity (2.708634ms)
+▶ Session probe
+  ✔ GET /api/auth/session returns user or null without erroring (50.174579ms)
+✔ Session probe (50.352945ms)
+▶ QR secret rotation
+  ✔ an unreadable stored code is replaced automatically, and the old one stops scanning (58.506899ms)
+✔ QR secret rotation (58.668799ms)
+ℹ tests 68
+ℹ suites 11
+ℹ pass 68
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3519.957815

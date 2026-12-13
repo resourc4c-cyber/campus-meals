@@ -1,0 +1,32 @@
+{
+  "name": "campus-meals-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API for the Campus Meals payment, attendance and meal management system",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/db/seed.js",
+    "test": "node --test --test-reporter=spec tests/system.test.js",
+    "create-admin": "node src/db/create-admin.js",
+    "create-platform-admin": "node src/db/create-platform-admin.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.4",
+    "express": "^4.22.3",
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^8.3.0",
+    "nodemailer": "^7.0.11",
+    "pdfkit": "^0.20.2",
+    "qrcode": "^1.5.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.0"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Campus Meals",
+  "short_name": "Campus Meals",
+  "description": "University dining payments and meal scanner",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#0f2744",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

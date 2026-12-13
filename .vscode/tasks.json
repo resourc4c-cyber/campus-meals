@@ -1,0 +1,9 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Install everything", "type": "shell", "command": "npm install && npm run install:all", "problemMatcher": [] },
+    { "label": "Seed demo data", "type": "shell", "command": "npm run seed", "problemMatcher": [] },
+    { "label": "Run (dev: API + web)", "type": "shell", "command": "npm run dev", "isBackground": true, "problemMatcher": [], "group": { "kind": "build", "isDefault": true } },
+    { "label": "Run tests", "type": "shell", "command": "npm test", "problemMatcher": [], "group": { "kind": "test", "isDefault": true } }
+  ]
+}
