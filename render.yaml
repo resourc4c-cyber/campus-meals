@@ -1,19 +1,43 @@
+# Render Blueprint for Campus Meals.
+#
+# The database is PostgreSQL and is NOT created or reset by this file. Create a PostgreSQL database
+# (for example Render Postgres) and give this service its connection string as the DATABASE_URL secret
+# in the Render dashboard (Environment). Nothing here ever seeds, resets or deletes data.
+#
+# Render Postgres: use the "Internal Database URL" for a web service in the same region (private network:
+# set DATABASE_SSL=disable if the connection reports that TLS is not supported) or the "External Database
+# URL" (TLS is on by default for non-local hosts in production). See docs/DATABASE.md.
 services:
   - type: web
     name: campus-meals
     runtime: node
     plan: free
     buildCommand: npm install --prefix server && npm install --include=dev --prefix client && npm run build --prefix client
-    startCommand: npm run seed --prefix server && npm start --prefix server
+    # Pending schema migrations are applied (additively and repeatably) as the server starts (AUTO_MIGRATE).
+    startCommand: npm start --prefix server
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: 22.16.0
       - key: NODE_ENV
         value: production
+      - key: NOTIFY_MODE
+        value: live
       - key: COOKIE_SECURE
         value: "true"
-      - key: DB_PATH
-        value: /tmp/campus-meals.db
+      - key: DATABASE_URL
+        sync: false # secret: set it in the Render dashboard, never in this file
+      # - key: DATABASE_SSL        # uncomment only if needed: auto | disable | require | no-verify
+      #   value: auto
+      - key: AUTO_MIGRATE
+        value: "true"
       - key: QR_SECRET
         generateValue: true
+# Optional: let Render create the database too (a free Render Postgres instance expires after a limited
+# period; choose a paid plan for real records), then reference it instead of the sync:false secret above:
+#
+# databases:
+#   - name: campus-meals-db
+#     plan: basic-256mb
+# ...and on the service:  - key: DATABASE_URL
+#                           fromDatabase: { name: campus-meals-db, property: connectionString }

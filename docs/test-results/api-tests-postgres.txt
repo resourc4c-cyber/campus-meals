@@ -1,0 +1,213 @@
+Campus Meals API test run (PostgreSQL)
+Date:        2026-12-22T22:57Z
+Node:        v22.23.5
+PostgreSQL:  16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)  (scratch database, localhost)
+Command:     npm test
+
+
+> campus-meals-server@1.0.0 test
+> node --test --test-reporter=spec --test-concurrency=1 tests/unit.test.js tests/postgres.test.js tests/import.test.js tests/system.test.js
+
+(node:553) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ SQLite to PostgreSQL import
+  ✔ dry run reports what exists, warns about a missing organization file, and writes nothing anywhere (80.448813ms)
+  ✔ a failing import rolls back completely (no partial data, no orphan organization schema) (500.992089ms)
+  ✔ a good import keeps ids, case, JSON and audit history, and numbering continues afterwards (421.617091ms)
+  ✔ importing again is refused because the target already has data, and changes nothing (76.551473ms)
+✔ SQLite to PostgreSQL import (1082.226563ms)
+▶ Schemas and migrations
+  ✔ the test run is hermetic: notifications are mocked and no email/SMS provider is configured (1.000369ms)
+  ✔ platform registry and default organization live in their own schemas (9.268467ms)
+  ✔ running the migrations again is a no-op and never touches existing rows (12.82229ms)
+  ✔ concurrent migrators (several servers starting at once) do not conflict (85.564734ms)
+  ✔ status is read-only, and a registered organization whose schema is missing is reported and then created (131.345248ms)
+✔ Schemas and migrations (667.857932ms)
+▶ PostgreSQL SQL behaviour matches the SQLite version
+  ✔ ids are integers, booleans are returned as 1/0 and counts as numbers (19.77456ms)
+  ✔ timestamps default to ISO-8601 UTC text with milliseconds (2.826199ms)
+  ✔ emails, student numbers and references are unique and searchable ignoring case (193.373567ms)
+  ✔ user input is bound as a parameter and cannot alter the SQL (29.218896ms)
+  ✔ concurrent billing of one student for one month creates exactly one bill (74.818729ms)
+  ✔ row counts report how many rows a statement changed (2.288053ms)
+✔ PostgreSQL SQL behaviour matches the SQLite version (323.02448ms)
+▶ Transactions
+  ✔ commit, and rollback leaves no trace (5.113131ms)
+  ✔ uncommitted work is invisible to other connections until COMMIT (2.595098ms)
+  ✔ a nested transaction is a savepoint: its failure does not poison the outer one (4.369238ms)
+  ✔ service code called inside a transaction joins it (audit rows roll back with the change) (4.173208ms)
+  ✔ after-commit hooks run only when the transaction commits (1.713462ms)
+  ✔ deadlocks and serialization failures are retried; other errors are not (93.775122ms)
+  ✔ work that outlives its transaction falls back to a normal connection instead of a released one (1.933492ms)
+  ✔ one transaction can span the registry and an organization and rolls back both (11.761156ms)
+  ✔ an injected failure in the middle of recording a payment leaves nothing half-done (117.463772ms)
+✔ Transactions (243.613721ms)
+▶ Organization isolation
+  ✔ schema names are derived from the random key, never from the slug (121.969037ms)
+  ✔ the registry refuses a db_key that is not a UUID, and the app refuses to build a schema name from one (2.120456ms)
+  ✔ handles only ever see their own schema, even when pooled connections are shared and interleaved (135.004952ms)
+  ✔ every statement runs with ONLY its own schema on the search_path (and pooled connections are re-bound after rollbacks) (26.354929ms)
+  ✔ concurrent HTTP requests from different organizations never mix data (284.241522ms)
+  ✔ sessions and session routing are per organization (63.860885ms)
+  ✔ a failed organization creation leaves no schema, registry row or user behind (257.382137ms)
+  ✔ an organization backup contains that organization only (30.495396ms)
+✔ Organization isolation (1186.810314ms)
+▶ Authentication and session routing
+  ✔ GET /api/auth/2fa/status works (it used to throw a ReferenceError) (8.750304ms)
+  ✔ a password-reset token can be used exactly once, even by simultaneous requests (376.187254ms)
+  ✔ two-factor sign-in works and a recovery code can only be spent once (318.725285ms)
+  ✔ a platform administrator gets exactly one shadow user per organization, even on simultaneous first requests (173.02466ms)
+✔ Authentication and session routing (877.1527ms)
+▶ Payments under concurrency
+  ✔ two simultaneous payments cannot together exceed the balance (95.075692ms)
+  ✔ the same Idempotency-Key sent five times at once records one payment (120.877942ms)
+  ✔ a transaction reference can be used once, even when two requests race (126.364457ms)
+  ✔ a payment cannot be refunded twice, even by simultaneous requests (88.055491ms)
+  ✔ paying the same bill from two directions leaves paid = sum of completed payments (1.434238ms)
+✔ Payments under concurrency (432.245835ms)
+▶ Meal scanning under concurrency and failure
+  ✔ several students scanned at the same moment are all served exactly once (774.236818ms)
+  ✔ when the database rejects the meal insert as a duplicate, the scan is refused cleanly and still logged (119.871108ms)
+  ✔ a failure after the meal is written (attendance/audit) undoes the whole scan (121.782487ms)
+✔ Meal scanning under concurrency and failure (1016.228445ms)
+▶ Authentication & authorisation
+  ✔ admin, staff and invalid logins (169.961655ms)
+  ✔ unauthenticated requests are rejected (21.359514ms)
+  ✔ state-changing requests need the CSRF header (13.019258ms)
+  ✔ role restrictions: staff cannot use admin APIs (40.278581ms)
+  ✔ account locks after 5 failed attempts (365.799926ms)
+  ✔ forgot and reset password use a single-use token (119.635259ms)
+  ✔ TOTP 2FA setup, challenge and disable (225.08713ms)
+  ✔ custom roles can be created and listed (25.546306ms)
+  ✔ sessions expire server-side (104.121242ms)
+  ✔ logout revokes the session server-side (75.846117ms)
+✔ Authentication & authorisation (1552.039954ms)
+▶ Registration and approval workflow
+  ✔ admin creates the September 2026 plan (27.495836ms)
+  ✔ student self-registers and is PENDING; cannot pay or be scanned yet (83.430504ms)
+  ✔ registration validation and duplicate protection (18.665402ms)
+  ✔ admin approves: status APPROVED and the month is billed (15.492301ms)
+  ✔ admin registers more students directly (approved with a temporary password) (230.084146ms)
+  ✔ invalid status transitions are refused and deactivation needs a reason (18.837123ms)
+✔ Registration and approval workflow (394.619253ms)
+▶ Payments
+  ✔ full payment → PAID, account ACTIVE, QR issued, student notified (30.977526ms)
+  ✔ double-click protection: same Idempotency-Key returns the same payment (7.525189ms)
+  ✔ duplicate transaction reference is rejected (13.208537ms)
+  ✔ paying an already fully paid month is rejected (9.122524ms)
+  ✔ partial payments, balances and percentage; overpayment refused (49.289624ms)
+  ✔ input validation: non-cash needs reference, no negative / future / fractional amounts (40.101361ms)
+  ✔ lunch-only student pays their own (lower) fee; partial student pays half (94.567567ms)
+  ✔ amount-due change needs a reason, is audited, cannot go below what was paid (33.765674ms)
+  ✔ refund recalculates the balance and status (134.225043ms)
+  ✔ students cannot record or change payments (69.550514ms)
+✔ Payments (483.114393ms)
+▶ QR codes
+  ✔ student sees own QR; payload contains no personal data (92.859025ms)
+  ✔ student without an active account has no QR; students cannot read others' QR (162.834393ms)
+  ✔ B and lunch-only QR fetched by admin (118.305746ms)
+✔ QR codes (374.374059ms)
+▶ Meal scanning
+  ✔ lunch at 12:15 is approved and recorded (24.858331ms)
+  ✔ second lunch scan at 12:20 is rejected: already served (14.694262ms)
+  ✔ five simultaneous scans of one code produce exactly one meal (84.46799ms)
+  ✔ dinner the same day is approved (lunch and dinner are separate meals) (12.789195ms)
+  ✔ second dinner is rejected (12.077802ms)
+  ✔ next day lunch is allowed again (13.28848ms)
+  ✔ outside meal time is rejected and nothing is recorded (42.703222ms)
+  ✔ unpaid and partially-paid students are rejected (22.74136ms)
+  ✔ partial payments can be allowed by an admin setting (30.202401ms)
+  ✔ overdue payment is rejected after the grace period (14.811241ms)
+  ✔ meal not in the student's plan is rejected (13.140411ms)
+  ✔ invalid, malformed and forged QR codes are rejected (72.433842ms)
+  ✔ inactive student is rejected (71.561056ms)
+  ✔ regenerated QR code invalidates the previous one (52.779965ms)
+  ✔ expired QR token is rejected (8.29755ms)
+  ✔ students cannot scan (83.300928ms)
+  ✔ every attempt is logged; only approvals create meal records (3.544275ms)
+  ✔ admin can move the lunch window; scanning follows the new rule (40.898159ms)
+  ✔ disabled dinner service is refused (46.813703ms)
+  ✔ staff see only today's meal records (14.08588ms)
+✔ Meal scanning (681.072344ms)
+▶ Reports and dashboard
+  ✔ payment report totals and balances are correct (15.554777ms)
+  ✔ meal report counts match the database (18.512207ms)
+  ✔ monthly report is internally consistent (9.491519ms)
+  ✔ attendance for a day lists present and absent active students (13.741377ms)
+  ✔ CSV and PDF exports (81.38628ms)
+  ✔ dashboard numbers match the database (55.662152ms)
+✔ Reports and dashboard (194.844532ms)
+▶ Notifications and reminders
+  ✔ due-soon reminder fires once, even when the job runs twice (111.822455ms)
+  ✔ student reads and marks notifications (87.955636ms)
+  ✔ broadcast to unpaid students (19.791706ms)
+✔ Notifications and reminders (219.933486ms)
+▶ Student portal and security
+  ✔ student overview shows plan, balance and history for themselves only (75.160779ms)
+  ✔ student can update phone but not their status or plan (66.006815ms)
+  ✔ malicious input is handled safely (86.940034ms)
+  ✔ CSV export neutralises spreadsheet formulas (61.947809ms)
+  ✔ unknown API routes return JSON 404 (7.681221ms)
+  ✔ admin cannot deactivate themselves; deactivated staff are signed out (187.533171ms)
+  ✔ audit log records who did what (7.082101ms)
+✔ Student portal and security (492.977574ms)
+▶ Database integrity
+  ✔ every constraint is validated and no row violates a foreign key (3.491667ms)
+  ✔ stored amount_paid always equals the sum of completed payments (1.025083ms)
+  ✔ no duplicate meals per student/day/type; attendance matches meals (1.849267ms)
+  ✔ database refuses a duplicate meal even if code is bypassed (7.484759ms)
+✔ Database integrity (14.128149ms)
+▶ Session probe
+  ✔ GET /api/auth/session returns user or null without erroring (65.938989ms)
+✔ Session probe (66.138272ms)
+▶ QR secret rotation
+  ✔ an unreadable stored code is replaced automatically, and the old one stops scanning (77.999101ms)
+✔ QR secret rotation (78.189923ms)
+▶ Organizations and platform administration
+  ✔ platform creates an isolated organization with its first administrator (208.91092ms)
+  ✔ student registration and tenant admin data stay in the selected database (79.88939ms)
+  ✔ platform admin can manage a selected tenant and reset only its operational data (183.439713ms)
+  ✔ deactivation revokes tenant sessions and reactivation permits a new sign-in (77.059404ms)
+✔ Organizations and platform administration (653.599698ms)
+▶ SQL parameter binding adapter
+  ✔ positional ? become $1..$n and values stay separate from the SQL text (1.632515ms)
+  ✔ named @params are numbered once and reused (0.304487ms)
+  ✔ placeholders inside literals, quoted identifiers and comments are left alone (0.313383ms)
+  ✔ casts and jsonb-style colons are not mistaken for parameters (0.126517ms)
+  ✔ count mismatches and missing named values fail loudly (0.469022ms)
+  ✔ undefined becomes NULL and dates become ISO strings (0.395827ms)
+✔ SQL parameter binding adapter (4.336798ms)
+▶ Schema identifiers
+  ✔ registry and default organization have fixed names (0.496747ms)
+  ✔ organization schema comes from db_key and never from the slug or name (0.350389ms)
+  ✔ anything that is not a UUID db_key is refused (0.446916ms)
+  ✔ quoteIdent only accepts plain lowercase identifiers (0.379405ms)
+✔ Schema identifiers (1.984227ms)
+▶ DATABASE_URL and TLS handling
+  ✔ parses a URL with an encoded password and never exposes credentials in the description (1.588222ms)
+  ✔ rejects missing, malformed and non-postgres URLs with actionable messages (0.323077ms)
+  ✔ TLS: explicit settings and sslmode in the URL (0.584894ms)
+  ✔ TLS: automatic mode verifies remote hosts in production and stays plain for local development (0.286856ms)
+  ✔ a provider CA certificate can be supplied inline (with \n escapes) (0.168714ms)
+  ✔ the pool config carries explicit TLS and no sslmode string (0.368677ms)
+  ✔ connection error hints never contain the password (0.499364ms)
+✔ DATABASE_URL and TLS handling (4.126456ms)
+▶ Express error handling for async code and PostgreSQL errors
+  ✔ a rejected async handler reaches the error handler instead of hanging (42.653364ms)
+  ✔ unexpected async failures become a generic 500 with no internals (5.937793ms)
+  ✔ async middleware and synchronous throws are forwarded too (9.759613ms)
+  ✔ PostgreSQL integrity errors (class 23) map to 409; other database errors are hidden 500s (23.858666ms)
+✔ Express error handling for async code and PostgreSQL errors (82.581328ms)
+▶ Source guard: no SQLite left in the runtime
+  ✔ SQLite is referenced only by the one-off importer, and no runtime module loads the importer (1.895807ms)
+  ✔ no forbidden constructs in server/src (4.150911ms)
+  ✔ every database call in services and routes is awaited, returned, or deliberately passed along (2.050312ms)
+✔ Source guard: no SQLite left in the runtime (8.39019ms)
+ℹ tests 143
+ℹ suites 25
+ℹ pass 143
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13167.71164

@@ -7,41 +7,43 @@ const ALLOWED = new Set([
   'REPORTS_VIEW', 'NOTIFICATIONS_MANAGE', 'USERS_MANAGE', 'SETTINGS_MANAGE', 'AUDIT_VIEW',
 ]);
 
-function list() {
-  return getDb().prepare('SELECT id, name, permissions, created_at, updated_at FROM custom_roles ORDER BY name COLLATE NOCASE')
-    .all().map((row) => ({ ...row, permissions: JSON.parse(row.permissions) }));
+async function list() {
+  return (await getDb().all('SELECT id, name, permissions, created_at, updated_at FROM custom_roles ORDER BY lower(name)'))
+    .map((row) => ({ ...row, permissions: JSON.parse(row.permissions) }));
 }
 
-function create(name, permissions) {
+async function create(name, permissions) {
   const db = getDb();
-  if (db.prepare('SELECT 1 FROM custom_roles WHERE name = ? COLLATE NOCASE').get(name)) {
+  if (await db.get('SELECT 1 AS x FROM custom_roles WHERE lower(name) = lower(?)', [name])) {
     throw conflict('A role with that name already exists.');
   }
   const clean = [...new Set(permissions.filter((permission) => ALLOWED.has(permission)))];
-  const result = db.prepare('INSERT INTO custom_roles (name, permissions) VALUES (?, ?)').run(name, JSON.stringify(clean));
-  return { id: Number(result.lastInsertRowid), name, permissions: clean };
+  const row = await db.get('INSERT INTO custom_roles (name, permissions) VALUES (?, ?) RETURNING id', [name, JSON.stringify(clean)]);
+  return { id: row.id, name, permissions: clean };
 }
 
-function update(id, name, permissions) {
+async function update(id, name, permissions) {
   const db = getDb();
-  const before = db.prepare('SELECT * FROM custom_roles WHERE id = ?').get(id);
+  const before = await db.get('SELECT * FROM custom_roles WHERE id = ?', [id]);
   if (!before) throw notFound('Custom role not found.');
-  if (name && db.prepare('SELECT 1 FROM custom_roles WHERE name = ? COLLATE NOCASE AND id != ?').get(name, id)) {
+  if (name && await db.get('SELECT 1 AS x FROM custom_roles WHERE lower(name) = lower(?) AND id <> ?', [name, id])) {
     throw conflict('A role with that name already exists.');
   }
   const clean = permissions === undefined
     ? JSON.parse(before.permissions)
     : [...new Set(permissions.filter((permission) => ALLOWED.has(permission)))];
-  db.prepare('UPDATE custom_roles SET name = ?, permissions = ?, updated_at = ? WHERE id = ?')
-    .run(name || before.name, JSON.stringify(clean), new Date().toISOString(), id);
+  await db.run('UPDATE custom_roles SET name = ?, permissions = ?, updated_at = ? WHERE id = ?',
+    [name || before.name, JSON.stringify(clean), new Date().toISOString(), id]);
   return { id, name: name || before.name, permissions: clean };
 }
 
-function remove(id) {
+async function remove(id) {
   const db = getDb();
-  if (!db.prepare('SELECT 1 FROM custom_roles WHERE id = ?').get(id)) throw notFound('Custom role not found.');
-  db.prepare('UPDATE users SET custom_role_id = NULL WHERE custom_role_id = ?').run(id);
-  db.prepare('DELETE FROM custom_roles WHERE id = ?').run(id);
+  if (!await db.get('SELECT 1 AS x FROM custom_roles WHERE id = ?', [id])) throw notFound('Custom role not found.');
+  await db.transaction(async () => {
+    await db.run('UPDATE users SET custom_role_id = NULL WHERE custom_role_id = ?', [id]);
+    await db.run('DELETE FROM custom_roles WHERE id = ?', [id]);
+  });
   return { ok: true };
 }
 

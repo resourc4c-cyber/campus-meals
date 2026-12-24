@@ -1,6 +1,6 @@
 # Campus Meals
 
-A multi-organization web system for dining services. It handles organization-specific student registration, monthly meal payments, QR meal passes, meal scanning, attendance, reports and reminders. Each organization has a separate SQLite database and its own administrators; platform administrators manage every organization. Amounts are in Rwandan francs (RWF) and times use campus time (Africa/Kigali).
+A multi-organization web system for dining services. It handles organization-specific student registration, monthly meal payments, QR meal passes, meal scanning, attendance, reports and reminders. Each organization has its own PostgreSQL schema (isolated tables) and its own administrators; platform administrators manage every organization. Amounts are in Rwandan francs (RWF) and times use campus time (Africa/Kigali).
 
 Students pay monthly and carry one QR code on their phone. At each lunch and dinner, cafeteria staff scan the code. The server checks the account, the payment, the meal time, the student's plan and whether the meal was already served, then shows a full-colour verdict in about a second.
 
@@ -16,17 +16,19 @@ More screenshots are in [docs/screenshots](docs/screenshots). Full documentation
 
 ## Quick start
 
-You need **Node.js 22.13+ (LTS)**. Check with `node -v`.
+You need **Node.js 22.13+ (LTS)** and a **PostgreSQL 13+ database** you can create schemas in (a local install, Docker, or a hosted one). Check Node with `node -v`.
 
 ```bash
-npm install            # installs the root helper (concurrently)
-npm run setup          # installs server + client, creates demo data, builds the web app
-npm start              # → open http://localhost:4000
+cp server/.env.example server/.env      # then set DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE in server/.env
+npm install                             # installs the root helper (concurrently)
+npm run setup                           # installs server + client, creates/updates the database schemas, builds the web app
+npm run seed                            # OPTIONAL demo data (only fills an empty default organization)
+npm start                               # → open http://localhost:4000
 ```
 
-That's the production-style run: one server on port 4000 serving both the API and the app.
-Choose an organization on the sign-in page. The seeded `default` organization contains the demo dining data.
-Re-running setup resets the default demo organization; it does not reset other organizations.
+That's the production-style run: one server on port 4000 serving both the API and the app. The database schemas are created by `npm run migrate` (part of `setup`; the server also applies pending migrations when it starts). **Nothing seeds or resets data unless you run `npm run seed` yourself.** Details: [docs/DATABASE.md](docs/DATABASE.md).
+Without demo data, create the first administrator with `npm run create-platform-admin` (see [Going to production](#going-to-production)). With the demo data, choose an organization on the sign-in page; the `default` organization contains the demo dining data.
+Coming from the SQLite version? Import your existing data with `npm run import:sqlite` (see [docs/DATABASE.md](docs/DATABASE.md#importing-an-existing-sqlite-installation)); it never modifies your SQLite files.
 The interface supports English and French. Use the language selector on the sign-in page or in the app header; your choice is saved on the device.
 
 For development with hot reload:
@@ -37,13 +39,14 @@ npm run dev            # API on :4000 + web app on http://localhost:5173 (use th
 
 ### Deploying to Render
 
-1. Push this repository to GitHub, then in Render choose **New → Blueprint** and select the repository. Render reads `render.yaml` to build the app on its Free web-service plan.
-2. This free setup is for demos only. Render free services have an ephemeral filesystem, spin down after 15 minutes without traffic, and do not provide Shell access. The start command reseeds demo data on every start so the demo accounts work; all changes made in the app are discarded on restart, spin-down, or redeploy. Do not use it for real student, payment, or attendance records.
-3. Open the service's `onrender.com` URL and sign in with one of the [demo accounts](#demo-accounts). The first request after the service spins down can take about a minute to load.
+1. Create a PostgreSQL database (for example **New → PostgreSQL** in Render; a free instance is time-limited, so choose a paid plan for real records).
+2. Push this repository to GitHub, then in Render choose **New → Blueprint** and select the repository. Render reads `render.yaml` to build the web service.
+3. In the service's **Environment** tab, set the **`DATABASE_URL`** secret to the database's connection string (never commit it). Use the *External* URL, or the *Internal* URL with `DATABASE_SSL=disable` if the connection reports that TLS is unsupported. See [TLS and poolers](docs/DATABASE.md#configuration).
+4. Deploy. The server applies pending migrations as it starts, **never seeds demo data and never resets anything**, so redeploys and restarts keep your records. To load demo data once, run `npm run seed` from your own machine with `DATABASE_URL` pointing at that (empty) database; it refuses to touch a database that already has data.
 
-Render generates `QR_SECRET` for the service. Keep it stable: changing it invalidates existing QR codes. For durable production data, use a paid persistent disk or migrate the database to a persistent database service before using real records.
+Render generates `QR_SECRET` for the service. Keep it stable: changing it invalidates existing QR codes. The web service's own filesystem is ephemeral, so organization backup exports written there do not persist; rely on the database provider's backups.
 
-To reset the default demo data at any time, run `npm run seed`. It recreates that organization's database; other tenant databases are not changed.
+To start the demo data over, run `npm run seed -- --reset --confirm=org_default`. It empties **only the default organization's schema** and reseeds it; other organizations are not touched. Without `--confirm` it only tells you what it would delete.
 
 ### Demo accounts
 
@@ -93,23 +96,28 @@ The scanner only approves meals **inside a serving window** (lunch 11:00–14:00
 4. Run the tests with **Terminal → Run Task… → Run tests**, or `npm test`.
 5. To debug the API, open the **Run and Debug** panel and choose **API server**. Breakpoints in `server/src` work. There is also a debug config for the tests, and one that launches Chrome against the web app.
 
-The recommended extensions are Tailwind CSS IntelliSense and SQLite Viewer (for opening `server/data/campus-meals.db`). VS Code offers them when you open the folder.
+The recommended extensions are Tailwind CSS IntelliSense and a PostgreSQL client (for browsing the database). VS Code offers them when you open the folder.
 
 ---
 
 ## Environment variables
 
-Copy `server/.env.example` to `server/.env`. Every value has a working default for local use; **only `QR_SECRET` must be set for production**.
+Copy `server/.env.example` to `server/.env`. **`DATABASE_URL` is always required** (the app has no built-in database), and `QR_SECRET` must also be set for production. Everything else has a working default.
 
 | Variable | Default | What it does |
 |---|---|---|
 | `PORT` | `4000` | Port for the API (and the built app) |
-| `DB_PATH` | `data/campus-meals.db` | Default organization's SQLite file, relative to `server/`; platform registry and organization database files are created beside it |
+| `DATABASE_URL` | none (required) | PostgreSQL connection URL, `postgresql://USER:PASSWORD@HOST:PORT/DATABASE`. Set it only in `server/.env` or your host's secret store; the app never prints it |
+| `DATABASE_SSL`, `DATABASE_SSL_CA` | `auto`, empty | TLS to the database: verified TLS for remote hosts in production by default; see [docs/DATABASE.md](docs/DATABASE.md#configuration) |
+| `DB_POOL_MAX`, `DB_CONNECT_TIMEOUT_MS` | `10`, `10000` | Connection pool size and connect timeout |
+| `AUTO_MIGRATE` | `true` | Apply pending (additive, repeatable) migrations at startup; `false` requires `npm run migrate` first |
+| `DB_SCHEMA_PREFIX` | empty | Optional prefix for schema names, to host several environments in one database |
+| `TEST_DATABASE_URL` | none | A scratch database used only by `npm test` (never your real one) |
 | `QR_SECRET` | dev value | Secret used to hash and encrypt QR tokens. At least 32 characters; required when `NODE_ENV=production`. Changing it invalidates every issued QR code; active students get a new code automatically the next time it is displayed. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `SESSION_HOURS` | `12` | How long a sign-in lasts |
 | `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS. Marks the cookie Secure and turns on HSTS and upgrade-insecure-requests |
 | `NODE_ENV` | `development` | `production` enables strict checks and asset caching |
-| `NOTIFY_MODE` | `mock` | `mock` records SMS/email as "Sent (mock)" without sending. `live` is for when a provider is wired in (see below) |
+| `NOTIFY_MODE` | `mock` outside test/development, `live` in production | `mock` records SMS/email as "Sent (mock)" without sending and is refused in production. `live` is for when a provider is wired in (see below); password-reset tokens are never returned by the API |
 | `SMTP_URL`, `SMS_API_KEY` | empty | Provider credentials for live mode |
 
 If port 4000 is taken, set `PORT` in `server/.env`. For `npm run dev`, also set `VITE_API_PROXY=http://localhost:<port>` in the terminal so the web app can find the API.
@@ -187,12 +195,12 @@ The student's photo and details are shown on every scan, along with sounds, a pe
 | Layer | Choice |
 |---|---|
 | API | Node.js + Express 4, zod validation, helmet, express-rate-limit |
-| Database | SQLite via Node.js `node:sqlite` (WAL mode, foreign keys, transactions); separate file per organization |
+| Database | PostgreSQL via the asynchronous `pg` driver: one schema per organization plus a platform registry schema, versioned migrations, transactions |
 | Web app | React 18 + Vite, Tailwind CSS, React Router, Chart.js, html5-qrcode, lucide icons |
 | QR / PDF | `qrcode` (server-side PNG), `pdfkit` |
 | Tests | Node's built-in test runner + Supertest; Playwright for the browser |
 
-**Why SQLite?** It needs no database server, so setup is simple and each organization's records are isolated in its own file. This is a practical single-server deployment model when the data directory is on persistent storage. Back up the configured `DB_PATH`, its `.platform` registry file, and the sibling `organizations/` directory as one consistent set. For multiple application servers or high write concurrency, plan and test a migration to a client/server database rather than assuming a driver-only swap.
+**Why PostgreSQL?** It lets several application instances share one durable database, handles genuinely concurrent payments and scans, and offers managed backups and point-in-time recovery. Each organization's records live in their own schema, so they stay separated while sharing one database to operate and back up. See [docs/DATABASE.md](docs/DATABASE.md) for the isolation model, what is and is not guaranteed, and how concurrency is handled.
 
 ---
 
@@ -200,14 +208,14 @@ The student's photo and details are shown on every scan, along with sounds, a pe
 
 ```
 campus-meals/
-├── package.json              root scripts (setup, dev, start, test, seed, create-admin, create-platform-admin)
+├── package.json              root scripts (setup, migrate, db:status, import:sqlite, dev, start, test, seed, create-admin, create-platform-admin)
 ├── server/
 │   ├── .env.example
 │   ├── src/
 │   │   ├── server.js         starts the app + hourly reminder/status job
 │   │   ├── app.js            Express app, security headers, serves client/dist
 │   │   ├── config/env.js
-│   │   ├── db/               schema.sql, connection + migration, seed.js
+│   │   ├── db/               pool + schema-bound handles, migrations/ (SQL), migrate.js, seed.js, import-sqlite.js
 │   │   ├── middleware/       auth, roles, CSRF, validation, errors
 │   │   ├── routes/           auth, platform, admin, staff, me (student)
 │   │   ├── services/         business logic, including organizations and tenant lifecycle
@@ -227,23 +235,23 @@ campus-meals/
 
 ## Going to production
 
-1. Set `NODE_ENV=production`, a real `QR_SECRET`, and `COOKIE_SECURE=true` in `server/.env`.
-2. Run `npm run install:all && npm run build`, then `npm start`. Keep it running with a process manager such as pm2 or systemd, behind HTTPS (for example nginx or Caddy). HTTPS is also what lets phone cameras work.
-3. **Don't run `npm run seed` on a live system.** It resets the default demo organization. For a clean production start, skip seeding and create a platform administrator:
+1. Provision PostgreSQL (with automated backups) and set `DATABASE_URL`, `NODE_ENV=production`, a real `QR_SECRET`, and `COOKIE_SECURE=true` in `server/.env` or your host's secret store.
+2. Run `npm run install:all && npm run build`, then `npm run migrate` (or rely on `AUTO_MIGRATE`), then `npm start`. Keep it running with a process manager such as pm2 or systemd, behind HTTPS (for example nginx or Caddy). HTTPS is also what lets phone cameras work. With several instances, run `npm run migrate` once as a release step and set `AUTO_MIGRATE=false`.
+3. **Don't seed a live system.** `npm run seed` is for demos, refuses to run in production without `--allow-production`, and creates accounts with publicly known passwords. For a clean production start, create a platform administrator:
 
    ```bash
-   npm run create-platform-admin -- "Full Name" admin@your-organization.rw
+   npm run create-platform-admin -- "Full Name" admin@your-organization.example
    ```
 
-   The command prompts twice for a password without displaying it. For example, use `"Eric NIRINGIYUMUKIZA" ericniring@gmail.com`. Sign in with **Platform administration**, create each organization and its first administrator, then use that organization's console to create monthly plans and staff. `npm run create-admin` remains available for an administrator in the default organization.
-4. Back up the configured `DB_PATH`, its `.platform` registry database, and the `organizations/` directory together. Restoring only one tenant file can leave organization metadata or sessions inconsistent.
+   The command prompts twice for a password without displaying it. Sign in with **Platform administration**, create each organization and its first administrator, then use that organization's console to create monthly plans and staff. `npm run create-admin` remains available for an administrator in the default organization.
+4. Back up the **whole database** with your provider's backups / point-in-time recovery or `pg_dump`. All organizations (the `platform` schema and every `org_…` schema) must be restored together so organization metadata and sessions stay consistent. The in-app per-organization export is a convenience only.
 
 ## Troubleshooting
 
-- **`npm install` fails on `better-sqlite3` / `node-gyp`.** The database driver normally downloads a ready-made binary for your Node version. If it can't, it tries to compile and needs build tools. The usual fix is to use Node 20 or 22 LTS, delete `server/node_modules`, and run `npm run install:all` again. If it still fails:
-  - Windows: install "Desktop development with C++" from the Visual Studio Build Tools.
-  - Mac: run `xcode-select --install`.
-  - Linux: `sudo apt install build-essential python3`.
+- **The server stops at startup with "DATABASE_URL is not set" or a database hint.** Set `DATABASE_URL` in `server/.env` (see `server/.env.example`). Startup messages show only `host:port/database` and a hint (wrong password, host not found, TLS not supported, certificate not trusted) and never the credentials. Run `npm run db:status` to test the connection without changing anything.
+- **"TLS certificate verification failed" / "server does not support TLS".** Provide the provider's CA in `DATABASE_SSL_CA`, or set `DATABASE_SSL=disable` for a private-network database that does not offer TLS. `DATABASE_SSL=no-verify` encrypts without verifying and is a last resort.
+- **"The database schema is not up to date."** You set `AUTO_MIGRATE=false`: run `npm run migrate`.
+- **Everything looks right but organizations leak into each other or queries fail oddly behind a pooler.** Use a direct or session-mode connection, not a transaction-mode pooler (see [docs/DATABASE.md](docs/DATABASE.md#configuration)).
 - **"Outside meal time" on every scan.** You're outside the serving windows. See "Trying the scanner" above.
 - **Camera won't start.** Browsers only allow cameras on `localhost` or HTTPS, and the permission prompt must be accepted. The keyboard / USB input always works.
 - **Port 4000 already in use.** Set `PORT` in `server/.env` (and `VITE_API_PROXY` for `npm run dev`).

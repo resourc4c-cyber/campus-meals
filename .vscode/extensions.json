@@ -1,1 +1,1 @@
-{ "recommendations": ["bradlc.vscode-tailwindcss", "qwtel.sqlite-viewer", "dbaeumer.vscode-eslint"] }
+{ "recommendations": ["bradlc.vscode-tailwindcss", "ckolkman.vscode-postgres", "dbaeumer.vscode-eslint"] }

@@ -1,11 +1,14 @@
 # Test results
 
-The API suite was rerun on 13 December 2026 after adding multi-organization support. The archived browser results below are from 27 September 2026 and predate the platform administration UI; they do not verify the new tenant workflows.
+The server now runs on PostgreSQL. The API suite was rerun against **PostgreSQL 16** after the migration (see [`test-results/api-tests-postgres.txt`](test-results/api-tests-postgres.txt)). The archived browser results below are from 27 September 2026 on the SQLite version and predate the platform administration UI and the PostgreSQL migration; they do **not** verify the migrated app, and the browser suite has not been re-run.
 
 | Suite | Tool | Result |
 |---|---|---|
-| API / business rules | Node test runner + Supertest, in-memory database | **72 / 72 passed** |
-| Browser end-to-end | Playwright + Chromium against the built app | **102 / 102 passed (historical baseline)** |
+| API / business rules, ported from SQLite (`tests/system.test.js`) | Node test runner + Supertest, PostgreSQL | **75 / 75 passed** |
+| PostgreSQL behaviour: migrations, transactions, tenant isolation, concurrency (`tests/postgres.test.js`) | same | **40 / 40 passed** |
+| SQLite → PostgreSQL importer (`tests/import.test.js`) | same | **4 / 4 passed** |
+| Unit tests, no database needed (`tests/unit.test.js`) | Node test runner | **24 / 24 passed** |
+| Browser end-to-end | Playwright + Chromium against the built app | 102 / 102 on the SQLite version (historical baseline; not re-run) |
 
 Historical raw results: [`test-results/api-tests.txt`](test-results/api-tests.txt) and [`test-results/e2e-results.json`](test-results/e2e-results.json).
 The browser test script now includes organization-form input and the updated scan-success verdict checks. Those browser checks were not run for this change because the Python Playwright package is not installed in the current environment.
@@ -13,15 +16,31 @@ The browser test script now includes organization-form input and the updated sca
 ## How to run
 
 ```bash
-npm test                      # API suite (about 20 seconds, after npm run install:all)
+# The integration tests need a SCRATCH PostgreSQL database (never your real one). The tests create their own
+# randomly named schemas in it (cmt<random>_platform, ...) and drop only those afterwards.
+export TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/campus_meals_test
+npm test                      # unit + PostgreSQL + importer + API suites (about 20 seconds)
+npm run test:unit             # only the tests that need no database
 
-# Browser suite: needs Python 3 + Playwright, and a freshly seeded running server
+# Browser suite: needs Python 3 + Playwright, and a freshly seeded running server (empty database)
 pip install playwright && python -m playwright install chromium
-npm run seed && npm run build && npm start      # terminal 1
+npm run migrate && npm run seed && npm run build && npm start      # terminal 1
 npm run test:e2e                                 # terminal 2 (BASE_URL=http://localhost:4000 by default)
 ```
 
 The API suite controls the clock through a test-only `X-Test-Now` header (ignored unless `NODE_ENV=test`), so it can walk through lunch, dinner, the next day, due dates and grace periods deterministically. The browser suite temporarily opens a serving window around the current time through the admin API and restores the original settings afterwards, so it can be run at any hour.
+
+The test helpers force `NOTIFY_MODE=mock` and blank the SMTP/SMS settings, so a developer's real `server/.env` can never make a test send email or SMS. `TEST_DATABASE_URL` is the only database URL the tests read, and teardown drops only schemas whose names start with that run's random prefix.
+
+## PostgreSQL suite coverage (`tests/postgres.test.js`)
+
+- ✅ migrations: platform/default/organization schemas, registry tables only in `platform`, re-running is a no-op that keeps data, four simultaneous migrators do not conflict, `status` is read-only, a registered organization with a missing schema is detected and created
+- ✅ SQL behaviour: integer ids, booleans as 1/0, numeric results as numbers, ISO timestamp defaults, case-insensitive uniqueness and lookups, parameter binding defeats SQL injection, concurrent billing creates one bill
+- ✅ transactions: commit/rollback, other connections never see uncommitted rows, savepoints, service calls join the caller's transaction, after-commit hooks, deadlock retry, no use of a released connection, a transaction spanning the registry and an organization, **fault injection** (a failure in the middle of recording a payment or a scan leaves nothing half-done)
+- ✅ tenant isolation: schema names come from the random key (even for a hostile slug), non-UUID keys are refused, 240 interleaved queries across three schemas on a shared pool, `search_path` re-binding after rollbacks (verified by mutation testing), 30 concurrent HTTP requests from two organizations never mix data, session routing per organization, a failed organization creation leaves no schema or row, backups contain one organization only
+- ✅ authentication: `2fa/status` regression, a reset token and a recovery code can each be used once even when used simultaneously, one shadow user per platform administrator under concurrent first requests
+- ✅ payments under concurrency: no overpayment, idempotency, unique references, single refund
+- ✅ meal scanning under concurrency and failure: many students at once, a database-level duplicate refused cleanly and still logged (savepoint path), a late failure undoes the whole scan
 
 ## API suite coverage
 
@@ -123,7 +142,7 @@ The API suite controls the clock through a test-only `X-Test-Now` header (ignore
 
 **Database integrity**
 
-- ✅ no foreign-key violations and SQLite integrity OK
+- ✅ every constraint is validated and no row violates a foreign key (checked against PostgreSQL's catalog)
 - ✅ stored amount_paid always equals the sum of completed payments
 - ✅ no duplicate meals per student/day/type; attendance matches meals
 - ✅ database refuses a duplicate meal even if code is bypassed

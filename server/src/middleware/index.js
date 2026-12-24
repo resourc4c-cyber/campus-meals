@@ -19,52 +19,73 @@ function clock(req, _res, next) {
   next();
 }
 
-function authenticate(req, _res, next) {
-  const context = getDatabaseContext();
-  req.user = context?.organization && !context.organization.is_active
-    ? null
-    : auth.userFromSession(req.cookies[COOKIE], req.now);
-  next();
+async function authenticate(req, _res, next) {
+  try {
+    const context = getDatabaseContext();
+    req.user = context?.organization && !context.organization.is_active
+      ? null
+      : await auth.userFromSession(req.cookies[COOKIE], req.now);
+  } catch (error) {
+    return next(error);
+  }
+  return next();
 }
 
-function organizationContext(req, _res, next) {
-  const registry = getSystemDb();
-  if (req.path === '/auth/organizations') {
-    return runWithDatabase(registry, { platform: false, organization: null }, next);
+/**
+ * Decide which organization (schema) this request belongs to, then run the rest of the request
+ * with that schema's handle in AsyncLocalStorage. The organization always comes from the session
+ * routing table or an explicit organization slug looked up in the registry; the schema name is
+ * derived from the registry row's db_key, never from the slug itself.
+ */
+async function organizationContext(req, _res, next) {
+  let target;
+  try {
+    target = await resolveTarget(req);
+  } catch (error) {
+    return next(error);
   }
+  return runWithDatabase(target.database, target.context, next);
+}
+
+async function resolveTarget(req) {
+  const registry = getSystemDb();
+  const systemTarget = (platform) => ({ database: registry, context: { platform, organization: null } });
+  const orgTarget = (organization, platform) => ({ database: getOrganizationDb(organization), context: { platform, organization } });
+
+  if (req.path === '/auth/organizations') return systemTarget(false);
   const token = req.cookies[COOKIE];
   const route = token && typeof token === 'string' && token.length <= 100
-    ? registry.prepare('SELECT org_id FROM session_routes WHERE token_hash = ?').get(sha256(token))
+    ? await registry.get('SELECT org_id FROM session_routes WHERE token_hash = ?', [sha256(token)])
     : null;
 
   if (route) {
     if (route.org_id === null) {
       const selectedSlug = req.get('X-Organization') || req.query?.organization_slug;
       if (selectedSlug && typeof selectedSlug !== 'string') {
-        return next(badRequest('Select an active organization and try again.'));
+        throw badRequest('Select an active organization and try again.');
       }
       if (!selectedSlug || selectedSlug === 'platform' || req.path.startsWith('/platform') || req.path.startsWith('/auth')) {
-        return runWithDatabase(registry, { platform: true, organization: null }, next);
+        return systemTarget(true);
       }
-      const selectedOrganization = registry.prepare('SELECT * FROM organizations WHERE slug = ? COLLATE NOCASE').get(selectedSlug);
-      if (!selectedOrganization) return next(badRequest('Select an active organization and try again.'));
-      return runWithDatabase(getOrganizationDb(selectedOrganization), { platform: true, organization: selectedOrganization }, next);
+      const selectedOrganization = await registry.get('SELECT * FROM organizations WHERE lower(slug) = lower(?)', [selectedSlug]);
+      if (!selectedOrganization) throw badRequest('Select an active organization and try again.');
+      return orgTarget(selectedOrganization, true);
     }
-    const organization = registry.prepare('SELECT * FROM organizations WHERE id = ?').get(route.org_id);
-    if (!organization) return runWithDatabase(registry, { platform: false, organization: null }, next);
-    return runWithDatabase(getOrganizationDb(organization), { platform: false, organization }, next);
+    const organization = await registry.get('SELECT * FROM organizations WHERE id = ?', [route.org_id]);
+    if (!organization) return systemTarget(false);
+    return orgTarget(organization, false);
   }
 
   const slug = req.body?.organization_slug || req.query?.organization_slug || req.get('X-Organization');
-  if (slug === 'platform') return runWithDatabase(registry, { platform: true, organization: null }, next);
+  if (slug === 'platform') return systemTarget(true);
   if (slug) {
-    const organization = registry.prepare('SELECT * FROM organizations WHERE slug = ? COLLATE NOCASE').get(String(slug));
-    if (organization) return runWithDatabase(getOrganizationDb(organization), { platform: false, organization }, next);
-    return next(badRequest('Select an active organization and try again.'));
+    const organization = await registry.get('SELECT * FROM organizations WHERE lower(slug) = lower(?)', [String(slug)]);
+    if (organization) return orgTarget(organization, false);
+    throw badRequest('Select an active organization and try again.');
   }
 
-  const organization = registry.prepare("SELECT * FROM organizations WHERE id = 'default'").get();
-  return runWithDatabase(getOrganizationDb(organization), { platform: false, organization }, next);
+  const organization = await registry.get("SELECT * FROM organizations WHERE id = 'default'");
+  return orgTarget(organization, false);
 }
 
 /**
@@ -140,7 +161,8 @@ function errorHandler(err, req, res, _next) {
   if (err instanceof AppError) {
     return res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
   }
-  if (err && typeof err.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT')) {
+  // PostgreSQL SQLSTATE class 23 = integrity constraint violation (unique, foreign key, check, not null).
+  if (err && typeof err.code === 'string' && /^23[0-9A-Z]{3}$/.test(err.code)) {
     return res.status(409).json({ error: { code: 'CONFLICT', message: 'This would create a duplicate or inconsistent record.' } });
   }
   if (err && err.type === 'entity.parse.failed') {

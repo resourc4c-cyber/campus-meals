@@ -4,15 +4,15 @@ const settings = require('./settings');
 const audit = require('./audit');
 const qr = require('./qr');
 const payments = require('./payments');
-const { notify, fmtMoney } = require('./notifications');
+const { notify, moneyFormatter } = require('./notifications');
 const { localParts, toMinutes, monthLabel } = require('../utils/time');
 
 const MEALS = ['LUNCH', 'DINNER'];
 const MEAL_NAME = { LUNCH: 'lunch', DINNER: 'dinner' };
 
 /** Which meal (if any) is being served at this moment, plus the full schedule. */
-function currentMeal(now) {
-  const s = settings.getAll();
+async function currentMeal(now, loadedSettings) {
+  const s = loadedSettings || await settings.getAll();
   const local = localParts(now, s.timezone);
   let active = null;
   for (const m of MEALS) {
@@ -35,10 +35,11 @@ function fmtTime(iso, tz) {
  * Every attempt (approved or rejected) is written to scan_attempts and the audit log.
  * All decisions happen here on the server; the scanner page only displays the verdict.
  */
-function scan({ payload, mealType, location }, staff, { now, ip }) {
+async function scan({ payload, mealType, location }, staff, { now, ip }) {
   const db = getDb();
-  const s = settings.getAll();
-  const { meal: activeMeal, local, windows } = currentMeal(now);
+  const s = await settings.getAll();
+  const money = await moneyFormatter();
+  const { meal: activeMeal, local, windows } = await currentMeal(now, s);
   const date = local.date;
   const loc = location || staff.staff_location || s.scanner_locations[0];
 
@@ -47,28 +48,28 @@ function scan({ payload, mealType, location }, staff, { now, ip }) {
     meal_date: date, scanned_at: now.toISOString(), payment: null,
   };
 
-  const finish = (result, title, message, extra = {}) => {
+  const finish = async (result, title, message, extra = {}) => {
     Object.assign(out, { result, title, message }, extra);
-    const attempt = db.prepare(`INSERT INTO scan_attempts (student_id, qr_token_id, token_hint, meal_type, meal_date, result, message, staff_user_id, location, meal_record_id, scanned_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    const attempt = await db.get(`INSERT INTO scan_attempts (student_id, qr_token_id, token_hint, meal_type, meal_date, result, message, staff_user_id, location, meal_record_id, scanned_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, [
       out.student ? out.student.id : null, extra.tokenId || null, extra.tokenHint || null, out.meal_type || null, date,
-      result, message, staff.id, loc, out.meal_record_id || null, now.toISOString());
-    out.attempt_id = Number(attempt.lastInsertRowid);
-    audit.log({ actor: staff, ip, action: 'MEAL_SCAN', entityType: 'student', entityId: out.student ? out.student.id : null,
+      result, message, staff.id, loc, out.meal_record_id || null, now.toISOString()]);
+    out.attempt_id = attempt.id;
+    await audit.log({ actor: staff, ip, action: 'MEAL_SCAN', entityType: 'student', entityId: out.student ? out.student.id : null,
       newValues: { result, meal: out.meal_type, date, location: loc } });
     delete out.tokenId; delete out.tokenHint;
     return out;
   };
 
-  return db.transaction(() => {
+  return db.transaction(async () => {
     // 1. Is this a genuine code that belongs to a registered student?
-    const { token, reason } = qr.resolve(payload, now);
+    const { token, reason } = await qr.resolve(payload, now);
     if (!token || reason === 'UNKNOWN' || reason === 'MALFORMED') {
       return finish('INVALID_QR', 'Invalid QR code', 'This code is not a campus meal pass. Ask the student to open their QR code in the student portal.');
     }
-    const student = db.prepare(`SELECT s.id, s.student_number, s.full_name, s.faculty, s.program, s.year_of_study, s.status, s.photo_data, s.user_id,
+    const student = await db.get(`SELECT s.id, s.student_number, s.full_name, s.faculty, s.program, s.year_of_study, s.status, s.photo_data, s.user_id,
         mp.name AS meal_plan_name, mp.includes_lunch, mp.includes_dinner
-      FROM students s JOIN meal_plans mp ON mp.id = s.meal_plan_id WHERE s.id = ?`).get(token.student_id);
+      FROM students s JOIN meal_plans mp ON mp.id = s.meal_plan_id WHERE s.id = ?`, [token.student_id]);
     if (!student) return finish('INVALID_QR', 'Invalid QR code', 'No student is linked to this code.', { tokenId: token.id, tokenHint: token.token_hint });
     out.student = {
       id: student.id, full_name: student.full_name, student_number: student.student_number, faculty: student.faculty,
@@ -85,10 +86,11 @@ function scan({ payload, mealType, location }, staff, { now, ip }) {
     }
 
     // 3–4. Has the student paid for this month, and is the account overdue?
-    const plan = payments.planByMonth(local.month);
-    const sub = plan && db.prepare('SELECT * FROM subscriptions WHERE student_id = ? AND payment_plan_id = ?').get(student.id, plan.id);
+    const plan = await payments.planByMonth(local.month);
+    const sub = plan && await db.get('SELECT * FROM subscriptions WHERE student_id = ? AND payment_plan_id = ?', [student.id, plan.id]);
     if (sub) {
-      const status = payments.recalc(sub.id, now);
+      // recalc locks the bill row, so concurrent scans of one student are processed one at a time.
+      const status = await payments.recalc(sub.id, now);
       out.payment = { month: local.month, status, amount_due: sub.amount_due, amount_paid: sub.amount_paid, balance: sub.amount_due - sub.amount_paid };
     }
     if (!plan || !plan.is_active) {
@@ -97,11 +99,11 @@ function scan({ payload, mealType, location }, staff, { now, ip }) {
     if (!sub) return finish('PAYMENT_NOT_VALID', 'Payment not valid', `${student.full_name} has no bill for ${monthLabel(local.month)}.`, tk);
     const pst = out.payment.status;
     if (pst === 'OVERDUE') {
-      return finish('PAYMENT_OVERDUE', 'Payment overdue', `${student.full_name}'s ${monthLabel(local.month)} payment is overdue. Balance: ${fmtMoney(out.payment.balance)}.`, tk);
+      return finish('PAYMENT_OVERDUE', 'Payment overdue', `${student.full_name}'s ${monthLabel(local.month)} payment is overdue. Balance: ${money(out.payment.balance)}.`, tk);
     }
     const partialOk = pst === 'PARTIALLY_PAID' && s.allow_partial_payment_meals;
     if (pst !== 'PAID' && !partialOk) {
-      const detail = pst === 'PARTIALLY_PAID' ? `only partly paid (balance ${fmtMoney(out.payment.balance)})` : pst === 'REFUNDED' ? 'refunded' : 'not paid';
+      const detail = pst === 'PARTIALLY_PAID' ? `only partly paid (balance ${money(out.payment.balance)})` : pst === 'REFUNDED' ? 'refunded' : 'not paid';
       return finish('PAYMENT_NOT_VALID', 'Payment not valid', `${student.full_name}'s ${monthLabel(local.month)} meal payment is ${detail}.`, tk);
     }
 
@@ -120,7 +122,7 @@ function scan({ payload, mealType, location }, staff, { now, ip }) {
     if (!inPlan) return finish('NOT_IN_PLAN', 'Not in meal plan', `${student.full_name}'s plan (${student.meal_plan_name}) does not include ${MEAL_NAME[meal]}.`, tk);
 
     // 7. Already served? (checked here for a friendly message; the UNIQUE index enforces it regardless)
-    const prior = db.prepare('SELECT * FROM meal_records WHERE student_id = ? AND meal_date = ? AND meal_type = ?').get(student.id, date, meal);
+    const prior = await db.get('SELECT * FROM meal_records WHERE student_id = ? AND meal_date = ? AND meal_type = ?', [student.id, date, meal]);
     if (prior) {
       return finish('ALREADY_SERVED', 'Already served', `${student.full_name} has already received ${MEAL_NAME[meal]} today (at ${fmtTime(prior.served_at, s.timezone)}).`,
         { ...tk, served_at: prior.served_at });
@@ -128,33 +130,36 @@ function scan({ payload, mealType, location }, staff, { now, ip }) {
 
     let info;
     try {
-      info = db.prepare(`INSERT INTO meal_records (student_id, meal_date, meal_type, served_at, staff_user_id, qr_token_id, location)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(student.id, date, meal, now.toISOString(), staff.id, token.id, loc);
+      // Nested transaction = SAVEPOINT: PostgreSQL aborts the whole transaction on a constraint
+      // error, so the insert is isolated to let us still record this attempt afterwards.
+      info = await db.transaction(() => db.get(`INSERT INTO meal_records (student_id, meal_date, meal_type, served_at, staff_user_id, qr_token_id, location)
+        VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, [student.id, date, meal, now.toISOString(), staff.id, token.id, loc]));
     } catch (e) {
       // Two scanners hit the same code at the same instant: the database constraint wins.
-      if (String(e.code).startsWith('SQLITE_CONSTRAINT')) {
+      if (e && e.code === '23505') {
         return finish('ALREADY_SERVED', 'Already served', `${student.full_name} has already received ${MEAL_NAME[meal]} today.`, tk);
       }
       throw e;
     }
-    out.meal_record_id = Number(info.lastInsertRowid);
-    db.prepare(`INSERT INTO attendance (student_id, attend_date, first_seen_at, last_seen_at, lunch_served, dinner_served)
+    out.meal_record_id = info.id;
+    await db.run(`INSERT INTO attendance (student_id, attend_date, first_seen_at, last_seen_at, lunch_served, dinner_served)
       VALUES (@sid, @d, @t, @t, @l, @dn)
-      ON CONFLICT(student_id, attend_date) DO UPDATE SET last_seen_at = @t,
-        lunch_served = MAX(lunch_served, @l), dinner_served = MAX(dinner_served, @dn)`)
-      .run({ sid: student.id, d: date, t: now.toISOString(), l: meal === 'LUNCH' ? 1 : 0, dn: meal === 'DINNER' ? 1 : 0 });
+      ON CONFLICT (student_id, attend_date) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at,
+        lunch_served = attendance.lunch_served OR EXCLUDED.lunch_served,
+        dinner_served = attendance.dinner_served OR EXCLUDED.dinner_served`,
+    { sid: student.id, d: date, t: now.toISOString(), l: meal === 'LUNCH', dn: meal === 'DINNER' });
     if (s.meal_confirmation_notifications) {
-      notify(student.user_id, { type: 'MEAL_RECORDED', title: `${meal === 'LUNCH' ? 'Lunch' : 'Dinner'} recorded`,
+      await notify(student.user_id, { type: 'MEAL_RECORDED', title: `${meal === 'LUNCH' ? 'Lunch' : 'Dinner'} recorded`,
         message: `Your ${MEAL_NAME[meal]} on ${date} was recorded at ${fmtTime(now.toISOString(), s.timezone)} (${loc}).` });
     }
     return finish('APPROVED', 'Meal approved', `${meal === 'LUNCH' ? 'Lunch' : 'Dinner'} served to ${student.full_name}.`, { ...tk, approved: true, served_at: now.toISOString() });
-  })();
+  });
 }
 
-function listMeals({ q, mealType, from, to, date, studentId, staffId, page = 1, pageSize = 50, sort = 'recent' }) {
+async function listMeals({ q, mealType, from, to, date, studentId, staffId, page = 1, pageSize = 50, sort = 'recent' }) {
   const where = [];
   const params = {};
-  if (q) { where.push('(s.full_name LIKE @q OR s.student_number LIKE @q)'); params.q = `%${q}%`; }
+  if (q) { where.push('(s.full_name ILIKE @q OR s.student_number ILIKE @q)'); params.q = `%${q}%`; }
   if (mealType) { where.push('m.meal_type = @mealType'); params.mealType = mealType; }
   if (date) { where.push('m.meal_date = @date'); params.date = date; }
   if (from) { where.push('m.meal_date >= @from'); params.from = from; }
@@ -165,14 +170,14 @@ function listMeals({ q, mealType, from, to, date, studentId, staffId, page = 1, 
   const order = { recent: 'm.served_at DESC', name: 's.full_name ASC, m.served_at DESC', oldest: 'm.served_at ASC' }[sort] || 'm.served_at DESC';
   const base = `FROM meal_records m JOIN students s ON s.id = m.student_id JOIN users u ON u.id = m.staff_user_id ${w}`;
   const db = getDb();
-  const total = db.prepare(`SELECT COUNT(*) c ${base}`).get(params).c;
-  const counts = db.prepare(`SELECT SUM(m.meal_type='LUNCH') lunch, SUM(m.meal_type='DINNER') dinner ${base}`).get(params);
-  const rows = db.prepare(`SELECT m.*, s.full_name, s.student_number, s.faculty, u.full_name AS staff_name ${base}
-    ORDER BY ${order} LIMIT @limit OFFSET @offset`).all({ ...params, limit: pageSize, offset: (page - 1) * pageSize });
+  const total = (await db.get(`SELECT COUNT(*) c ${base}`, params)).c;
+  const counts = await db.get(`SELECT SUM((m.meal_type='LUNCH')::int) lunch, SUM((m.meal_type='DINNER')::int) dinner ${base}`, params);
+  const rows = await db.all(`SELECT m.*, s.full_name, s.student_number, s.faculty, u.full_name AS staff_name ${base}
+    ORDER BY ${order}, m.id LIMIT @limit OFFSET @offset`, { ...params, limit: pageSize, offset: (page - 1) * pageSize });
   return { rows, total, page, pageSize, counts: { lunch: counts.lunch || 0, dinner: counts.dinner || 0 } };
 }
 
-function listScans({ date, result, staffId, page = 1, pageSize = 50 }) {
+async function listScans({ date, result, staffId, page = 1, pageSize = 50 }) {
   const where = [];
   const params = {};
   if (date) { where.push('a.meal_date = @date'); params.date = date; }
@@ -180,10 +185,10 @@ function listScans({ date, result, staffId, page = 1, pageSize = 50 }) {
   if (staffId) { where.push('a.staff_user_id = @staffId'); params.staffId = staffId; }
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const db = getDb();
-  const total = db.prepare(`SELECT COUNT(*) c FROM scan_attempts a ${w}`).get(params).c;
-  const rows = db.prepare(`SELECT a.*, s.full_name, s.student_number, u.full_name AS staff_name FROM scan_attempts a
+  const total = (await db.get(`SELECT COUNT(*) c FROM scan_attempts a ${w}`, params)).c;
+  const rows = await db.all(`SELECT a.*, s.full_name, s.student_number, u.full_name AS staff_name FROM scan_attempts a
     LEFT JOIN students s ON s.id = a.student_id JOIN users u ON u.id = a.staff_user_id ${w}
-    ORDER BY a.scanned_at DESC, a.id DESC LIMIT @limit OFFSET @offset`).all({ ...params, limit: pageSize, offset: (page - 1) * pageSize });
+    ORDER BY a.scanned_at DESC, a.id DESC LIMIT @limit OFFSET @offset`, { ...params, limit: pageSize, offset: (page - 1) * pageSize });
   return { rows, total, page, pageSize };
 }
 

@@ -2,8 +2,8 @@
 End-to-end browser test for Campus Meals (Playwright + Chromium).
 
 Prerequisites:  pip install playwright && python -m playwright install chromium
-Run against a FRESHLY SEEDED server:
-    npm run seed && npm run build && npm start      # in one terminal
+Run against a FRESHLY SEEDED server (empty PostgreSQL database; DATABASE_URL set):
+    npm run migrate && npm run seed && npm run build && npm start      # in one terminal
     npm run test:e2e                                 # in another (BASE_URL defaults to http://localhost:4000)
 
 The scanner only approves meals inside a serving window, so the test temporarily

@@ -1,7 +1,8 @@
 'use strict';
 const readline = require('readline');
 const S = require('../routes/schemas');
-const { getSystemDb, runWithDatabase } = require('./index');
+const { getSystemDb, runWithDatabase, initDatabase, closeDb } = require('./index');
+const { describeConnectionError } = require('./connection');
 const users = require('../services/users');
 
 function promptPassword(label) {
@@ -67,12 +68,16 @@ async function main() {
     return;
   }
 
+  await initDatabase();
   const database = getSystemDb();
-  const result = runWithDatabase(database, { platform: true, organization: null }, () => users.create(parsed.data, null, 'cli'));
+  const result = await runWithDatabase(database, { platform: true, organization: null }, () => users.create(parsed.data, null, 'cli'));
   console.log(`Platform administrator created: ${result.user.full_name} <${result.user.email}>.`);
 }
 
-main().catch((error) => {
-  console.error(`Could not create the platform administrator: ${error.message}`);
-  process.exitCode = 1;
-});
+main()
+  .catch((error) => {
+    console.error(`Could not create the platform administrator: ${error.message}`);
+    if (error.code) console.error(describeConnectionError(error));
+    process.exitCode = 1;
+  })
+  .finally(() => closeDb());

@@ -7,6 +7,7 @@ const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const config = require('./config/env');
 const mw = require('./middleware');
+const { createRouter } = require('./routes/helpers');
 
 function createApp() {
   const app = express();
@@ -37,7 +38,7 @@ function createApp() {
   app.use(cookieParser());
   app.use(mw.clock);
 
-  const api = express.Router();
+  const api = createRouter();
   api.use(rateLimit({
     windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Slow down and try again.' } }),

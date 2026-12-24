@@ -24,8 +24,8 @@ const schema = z.object({
   scanner_locations: z.array(z.string().trim().min(1).max(60)).min(1).max(10),
 });
 
-function getAll() {
-  const rows = getDb().prepare('SELECT key, value FROM settings').all();
+async function getAll() {
+  const rows = await getDb().all('SELECT key, value FROM settings');
   const out = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
     if (r.key in DEFAULT_SETTINGS) out[r.key] = JSON.parse(r.value);
@@ -33,30 +33,32 @@ function getAll() {
   return out;
 }
 
-function get(key) {
-  return getAll()[key];
+async function get(key) {
+  return (await getAll())[key];
 }
 
-function update(partial, actor, reason, ip) {
-  const current = getAll();
+async function update(partial, actor, reason, ip) {
+  const current = await getAll();
   const merged = schema.parse({ ...current, ...partial });
   const db = getDb();
   const changed = Object.keys(partial).filter((k) => k in DEFAULT_SETTINGS
     && JSON.stringify(current[k]) !== JSON.stringify(merged[k]));
-  const stmt = db.prepare(`INSERT INTO settings (key, value, updated_by, updated_at)
-    VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`);
-  db.transaction(() => {
-    for (const k of changed) stmt.run(k, JSON.stringify(merged[k]), actor.id);
+  await db.transaction(async () => {
+    for (const k of changed) {
+      await db.run(`INSERT INTO settings (key, value, updated_by, updated_at)
+        VALUES (?, ?, ?, iso_now())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+      [k, JSON.stringify(merged[k]), actor.id]);
+    }
     if (changed.length) {
-      audit.log({
+      await audit.log({
         actor, ip, action: 'SETTINGS_UPDATED', entityType: 'settings', entityId: changed.join(','),
         oldValues: Object.fromEntries(changed.map((k) => [k, current[k]])),
         newValues: Object.fromEntries(changed.map((k) => [k, merged[k]])),
         reason,
       });
     }
-  })();
+  });
   return merged;
 }
 

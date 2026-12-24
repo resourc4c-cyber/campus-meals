@@ -1,7 +1,7 @@
 'use strict';
-const { test, describe, before } = require('node:test');
+const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, client, at, request } = require('./helpers');
+const { setup, teardown, client, at, request } = require('./helpers');
 const { getSystemDb, getOrganizationDb } = require('../src/db');
 const { hashPassword, totpCode } = require('../src/utils/crypto');
 
@@ -24,8 +24,10 @@ const newStudent = (n, extra = {}) => ({
   year_of_study: 2, meal_plan_id: 1, ...extra,
 });
 
+after(teardown);
+
 before(async () => {
-  ({ app, db } = setup());
+  ({ app, db } = await setup());
   admin = client(app, T.sepEarly); await admin.login('admin@test.rw', 'Admin@2026');
   staff = client(app, T.lunch); await staff.login('staff@test.rw', 'Staff@2026');
 });
@@ -69,8 +71,7 @@ describe('Authentication & authorisation', () => {
 
   test('account locks after 5 failed attempts', async () => {
     const c = client(app, T.sepEarly);
-    db.prepare(`INSERT INTO users (public_id, email, password_hash, role_id, full_name) VALUES ('USR-lock','lock@test.rw', ?, 2, 'Locky')`)
-      .run(require('../src/utils/crypto').hashPassword('Right@2026'));
+    await db.run(`INSERT INTO users (public_id, email, password_hash, role_id, full_name) VALUES ('USR-lock','lock@test.rw', ?, 2, 'Locky')`, [require('../src/utils/crypto').hashPassword('Right@2026')]);
     for (let i = 0; i < 5; i += 1) await c.post('/api/auth/login').send({ email: 'lock@test.rw', password: 'nope-nope1' });
     const r = await c.post('/api/auth/login').send({ email: 'lock@test.rw', password: 'Right@2026' });
     assert.equal(r.status, 401); assert.match(r.body.error.message, /Too many failed attempts/);
@@ -78,7 +79,7 @@ describe('Authentication & authorisation', () => {
 
   test('forgot and reset password use a single-use token', async () => {
     const c = client(app, T.sepEarly);
-    const original = db.prepare("SELECT password_hash FROM users WHERE email='admin@test.rw'").get().password_hash;
+    const original = (await db.get("SELECT password_hash FROM users WHERE email='admin@test.rw'")).password_hash;
     const requested = await c.post('/api/auth/forgot-password').send({ email: 'admin@test.rw', organization_slug: 'default' });
     assert.equal(requested.status, 200);
     assert.ok(requested.body.reset_token);
@@ -94,7 +95,7 @@ describe('Authentication & authorisation', () => {
       organization_slug: 'default',
     });
     assert.equal(replay.status, 400);
-    db.prepare("UPDATE users SET password_hash=? WHERE email='admin@test.rw'").run(original);
+    await db.run("UPDATE users SET password_hash=? WHERE email='admin@test.rw'", [original]);
   });
 
   test('TOTP 2FA setup, challenge and disable', async () => {
@@ -165,8 +166,8 @@ describe('Registration and approval workflow', () => {
   test('student self-registers and is PENDING; cannot pay or be scanned yet', async () => {
     const r = await client(app, T.sepEarly).post('/api/auth/register').send({ ...newStudent(1, { year_of_study: 4 }), password: 'Student@2026' });
     assert.equal(r.status, 201); assert.equal(r.body.student.status, 'PENDING');
-    ids.a = db.prepare('SELECT id FROM students WHERE student_number = ?').get('2025CS001').id;
-    assert.equal(db.prepare('SELECT year_of_study FROM students WHERE id = ?').get(ids.a).year_of_study, 4);
+    ids.a = (await db.get('SELECT id FROM students WHERE student_number = ?', ['2025CS001'])).id;
+    assert.equal((await db.get('SELECT year_of_study FROM students WHERE id = ?', [ids.a])).year_of_study, 4);
     const pay = await admin.post('/api/admin/payments').send({ student_id: ids.a, month: '2026-09', amount: 30000, method: 'CASH', paid_on: '2026-09-02' });
     assert.equal(pay.status, 400); assert.match(pay.body.error.message, /approved or active/);
   });
@@ -187,7 +188,7 @@ describe('Registration and approval workflow', () => {
   test('admin approves: status APPROVED and the month is billed', async () => {
     const r = await admin.post(`/api/admin/students/${ids.a}/status`).send({ status: 'APPROVED' });
     assert.equal(r.status, 200); assert.equal(r.body.student.status, 'APPROVED');
-    const sub = db.prepare('SELECT * FROM subscriptions WHERE student_id = ?').get(ids.a);
+    const sub = (await db.get('SELECT * FROM subscriptions WHERE student_id = ?', [ids.a]));
     assert.equal(sub.amount_due, 30000); assert.equal(sub.status, 'UNPAID');
     assert.equal(r.body.student.qr, null, 'no QR before payment');
   });
@@ -221,10 +222,10 @@ describe('Payments', () => {
     assert.equal(r.body.payment.subscription_status, 'PAID');
     assert.equal(r.body.payment.remaining_balance, 0);
     assert.equal(r.body.payment.account_activated, true);
-    const s = db.prepare('SELECT status FROM students WHERE id = ?').get(ids.a);
+    const s = (await db.get('SELECT status FROM students WHERE id = ?', [ids.a]));
     assert.equal(s.status, 'ACTIVE');
-    assert.ok(db.prepare('SELECT 1 FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL').get(ids.a));
-    assert.ok(db.prepare(`SELECT 1 FROM notifications n JOIN students s ON s.user_id = n.user_id WHERE s.id = ? AND n.type = 'PAYMENT_RECORDED'`).get(ids.a));
+    assert.ok((await db.get('SELECT 1 FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL', [ids.a])));
+    assert.ok((await db.get(`SELECT 1 FROM notifications n JOIN students s ON s.user_id = n.user_id WHERE s.id = ? AND n.type = 'PAYMENT_RECORDED'`, [ids.a])));
   });
 
   test('double-click protection: same Idempotency-Key returns the same payment', async () => {
@@ -232,7 +233,7 @@ describe('Payments', () => {
       student_id: ids.a, month: '2026-09', amount: 30000, method: 'MOBILE_MONEY', reference: 'MP20260901A', paid_on: '2026-09-02',
     });
     assert.equal(r.status, 200); assert.equal(r.body.replayed, true);
-    assert.equal(db.prepare('SELECT COUNT(*) c FROM payments WHERE student_id = ?').get(ids.a).c, 1);
+    assert.equal((await db.get('SELECT COUNT(*) c FROM payments WHERE student_id = ?', [ids.a])).c, 1);
   });
 
   test('duplicate transaction reference is rejected', async () => {
@@ -250,7 +251,7 @@ describe('Payments', () => {
     assert.equal(p1.status, 201); assert.equal(p1.body.payment.subscription_status, 'PARTIALLY_PAID');
     assert.equal(p1.body.payment.remaining_balance, 10000);
     assert.match(p1.body.payment.reference, /^RCPT-202609-/);
-    assert.equal(db.prepare('SELECT status FROM students WHERE id = ?').get(ids.b).status, 'APPROVED', 'partial payment does not activate');
+    assert.equal((await db.get('SELECT status FROM students WHERE id = ?', [ids.b])).status, 'APPROVED', 'partial payment does not activate');
 
     const over = await admin.post('/api/admin/payments').send({ student_id: ids.b, month: '2026-09', amount: 15000, method: 'CASH', paid_on: '2026-09-03' });
     assert.equal(over.status, 400); assert.match(over.body.error.message, /exceeds the remaining balance of 10,000 RWF/);
@@ -290,14 +291,14 @@ describe('Payments', () => {
   });
 
   test('amount-due change needs a reason, is audited, cannot go below what was paid', async () => {
-    const sub = db.prepare('SELECT id FROM subscriptions WHERE student_id = ?').get(ids.partial);
+    const sub = (await db.get('SELECT id FROM subscriptions WHERE student_id = ?', [ids.partial]));
     const noReason = await admin.patch(`/api/admin/subscriptions/${sub.id}`).send({ amount_due: 25000 });
     assert.equal(noReason.status, 400);
     const tooLow = await admin.patch(`/api/admin/subscriptions/${sub.id}`).send({ amount_due: 10000, reason: 'Bursary' });
     assert.equal(tooLow.status, 400);
     const ok = await admin.patch(`/api/admin/subscriptions/${sub.id}`).send({ amount_due: 25000, reason: 'Partial bursary' });
     assert.equal(ok.status, 200); assert.equal(ok.body.amount_due, 25000);
-    const log = db.prepare(`SELECT * FROM audit_logs WHERE action = 'AMOUNT_DUE_CHANGED' ORDER BY id DESC`).get();
+    const log = (await db.get(`SELECT * FROM audit_logs WHERE action = 'AMOUNT_DUE_CHANGED' ORDER BY id DESC`));
     assert.equal(JSON.parse(log.old_values).amount_due, 30000);
     assert.equal(JSON.parse(log.new_values).amount_due, 25000);
     assert.equal(log.reason, 'Partial bursary');
@@ -312,7 +313,7 @@ describe('Payments', () => {
     const p = await admin.post('/api/admin/payments').send({ student_id: id, month: '2026-09', amount: 30000, method: 'CASH', paid_on: '2026-09-02' });
     const r = await admin.post(`/api/admin/payments/${p.body.payment.id}/refund`).send({ reason: 'Paid twice by mistake' });
     assert.equal(r.status, 200); assert.equal(r.body.payment.status, 'REFUNDED');
-    const sub = db.prepare('SELECT * FROM subscriptions WHERE student_id = ?').get(id);
+    const sub = (await db.get('SELECT * FROM subscriptions WHERE student_id = ?', [id]));
     assert.equal(sub.amount_paid, 0); assert.equal(sub.amount_refunded, 30000); assert.equal(sub.status, 'REFUNDED');
     const again = await admin.post(`/api/admin/payments/${p.body.payment.id}/refund`).send({ reason: 'again' });
     assert.equal(again.status, 409);
@@ -337,7 +338,7 @@ describe('QR codes', () => {
     assert.match(r.body.image, /^data:image\/png;base64,/);
     for (const pii of ['Student', '2025CS001', 'student1@test.rw', '+2507']) assert.ok(!r.body.payload.includes(pii), pii);
     ids.qrA = r.body.payload;
-    const stored = db.prepare('SELECT token_hash, token_enc FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL').get(ids.a);
+    const stored = (await db.get('SELECT token_hash, token_enc FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL', [ids.a]));
     assert.ok(!stored.token_enc.includes(ids.qrA.slice(6)), 'raw token is not stored in plain text');
     assert.ok(!stored.token_hash.includes(ids.qrA.slice(6)));
   });
@@ -372,11 +373,11 @@ describe('Meal scanning', () => {
     assert.equal(r.body.result, 'APPROVED'); assert.equal(r.body.approved, true);
     assert.equal(r.body.meal_type, 'LUNCH'); assert.equal(r.body.meal_date, '2026-09-08');
     assert.equal(r.body.student.full_name, 'Student 1'); assert.equal(r.body.student.student_number, '2025CS001');
-    const m = db.prepare('SELECT * FROM meal_records WHERE student_id = ?').all(ids.a);
+    const m = (await db.all('SELECT * FROM meal_records WHERE student_id = ?', [ids.a]));
     assert.equal(m.length, 1); assert.equal(m[0].meal_type, 'LUNCH');
-    const staffId = db.prepare(`SELECT id FROM users WHERE email='staff@test.rw'`).get().id;
+    const staffId = (await db.get(`SELECT id FROM users WHERE email='staff@test.rw'`)).id;
     assert.equal(m[0].staff_user_id, staffId); assert.equal(m[0].location, 'Main Cafeteria'); assert.ok(m[0].qr_token_id);
-    const att = db.prepare('SELECT * FROM attendance WHERE student_id = ? AND attend_date = ?').get(ids.a, '2026-09-08');
+    const att = (await db.get('SELECT * FROM attendance WHERE student_id = ? AND attend_date = ?', [ids.a, '2026-09-08']));
     assert.equal(att.lunch_served, 1); assert.equal(att.dinner_served, 0);
   });
 
@@ -385,7 +386,7 @@ describe('Meal scanning', () => {
     const r = await scan(ids.qrA);
     assert.equal(r.body.result, 'ALREADY_SERVED'); assert.equal(r.body.approved, false);
     assert.match(r.body.message, /already received lunch today \(at 12:15\)/);
-    assert.equal(db.prepare('SELECT COUNT(*) c FROM meal_records WHERE student_id = ?').get(ids.a).c, 1);
+    assert.equal((await db.get('SELECT COUNT(*) c FROM meal_records WHERE student_id = ?', [ids.a])).c, 1);
   });
 
   test('five simultaneous scans of one code produce exactly one meal', async () => {
@@ -394,14 +395,14 @@ describe('Meal scanning', () => {
     const approved = results.filter((r) => r.body.result === 'APPROVED').length;
     assert.equal(approved, 1);
     assert.equal(results.filter((r) => r.body.result === 'ALREADY_SERVED').length, 4);
-    assert.equal(db.prepare('SELECT COUNT(*) c FROM meal_records WHERE student_id = ?').get(ids.b).c, 1);
+    assert.equal((await db.get('SELECT COUNT(*) c FROM meal_records WHERE student_id = ?', [ids.b])).c, 1);
   });
 
   test('dinner the same day is approved (lunch and dinner are separate meals)', async () => {
     staff.setNow(T.dinner);
     const r = await scan(ids.qrA);
     assert.equal(r.body.result, 'APPROVED'); assert.equal(r.body.meal_type, 'DINNER');
-    const att = db.prepare('SELECT * FROM attendance WHERE student_id = ? AND attend_date = ?').get(ids.a, '2026-09-08');
+    const att = (await db.get('SELECT * FROM attendance WHERE student_id = ? AND attend_date = ?', [ids.a, '2026-09-08']));
     assert.equal(att.lunch_served, 1); assert.equal(att.dinner_served, 1);
   });
 
@@ -418,7 +419,7 @@ describe('Meal scanning', () => {
 
   test('outside meal time is rejected and nothing is recorded', async () => {
     staff.setNow(T.afternoon);
-    const before = db.prepare('SELECT COUNT(*) c FROM meal_records').get().c;
+    const before = (await db.get('SELECT COUNT(*) c FROM meal_records')).c;
     const r = await scan(ids.qrB);
     assert.equal(r.body.result, 'OUTSIDE_MEAL_TIME'); assert.match(r.body.message, /Lunch 11:00–14:00, Dinner 18:00–21:00/);
     const forced = await scan(ids.qrB, { meal_type: 'LUNCH' });
@@ -426,7 +427,7 @@ describe('Meal scanning', () => {
     staff.setNow(T.dinner);
     const lunchDuringDinner = await scan(ids.qrB, { meal_type: 'LUNCH' });
     assert.equal(lunchDuringDinner.body.result, 'OUTSIDE_MEAL_TIME');
-    assert.equal(db.prepare('SELECT COUNT(*) c FROM meal_records').get().c, before);
+    assert.equal((await db.get('SELECT COUNT(*) c FROM meal_records')).c, before);
   });
 
   test('unpaid and partially-paid students are rejected', async () => {
@@ -449,7 +450,7 @@ describe('Meal scanning', () => {
     staff.setNow(T.afterGrace);
     const r = await scan(ids.qrUnpaid);
     assert.equal(r.body.result, 'PAYMENT_OVERDUE');
-    assert.equal(db.prepare('SELECT status FROM subscriptions WHERE student_id = ?').get(ids.unpaid).status, 'OVERDUE');
+    assert.equal((await db.get('SELECT status FROM subscriptions WHERE student_id = ?', [ids.unpaid])).status, 'OVERDUE');
   });
 
   test('meal not in the student\'s plan is rejected', async () => {
@@ -476,7 +477,7 @@ describe('Meal scanning', () => {
     const fresh = (await admin.get(`/api/admin/students/${ids.lunchOnly}/qr`)).body.payload;
     assert.notEqual(fresh, ids.qrLunchOnly);
     await admin.post(`/api/admin/students/${ids.lunchOnly}/status`).send({ status: 'INACTIVE', reason: 'Left programme' });
-    db.prepare('UPDATE qr_tokens SET revoked_at = NULL WHERE student_id = ? AND id = (SELECT MAX(id) FROM qr_tokens WHERE student_id = ?)').run(ids.lunchOnly, ids.lunchOnly);
+    await db.run('UPDATE qr_tokens SET revoked_at = NULL WHERE student_id = ? AND id = (SELECT MAX(id) FROM qr_tokens WHERE student_id = ?)', [ids.lunchOnly, ids.lunchOnly]);
     const r2 = await scan(fresh);
     assert.equal(r2.body.result, 'ACCOUNT_INACTIVE'); assert.match(r2.body.message, /inactive/);
   });
@@ -492,10 +493,10 @@ describe('Meal scanning', () => {
   });
 
   test('expired QR token is rejected', async () => {
-    db.prepare(`UPDATE qr_tokens SET expires_at = '2026-09-01T00:00:00.000Z' WHERE student_id = ? AND revoked_at IS NULL`).run(ids.b);
+    await db.run(`UPDATE qr_tokens SET expires_at = '2026-09-01T00:00:00.000Z' WHERE student_id = ? AND revoked_at IS NULL`, [ids.b]);
     staff.setNow(at('2026-09-11', '12:00'));
     assert.equal((await scan(ids.qrB)).body.result, 'QR_EXPIRED');
-    db.prepare(`UPDATE qr_tokens SET expires_at = NULL WHERE student_id = ? AND revoked_at IS NULL`).run(ids.b);
+    await db.run(`UPDATE qr_tokens SET expires_at = NULL WHERE student_id = ? AND revoked_at IS NULL`, [ids.b]);
   });
 
   test('students cannot scan', async () => {
@@ -504,12 +505,12 @@ describe('Meal scanning', () => {
   });
 
   test('every attempt is logged; only approvals create meal records', async () => {
-    const attempts = db.prepare('SELECT result, COUNT(*) c FROM scan_attempts GROUP BY result').all();
+    const attempts = (await db.all('SELECT result, COUNT(*) c FROM scan_attempts GROUP BY result'));
     const byResult = Object.fromEntries(attempts.map((a) => [a.result, a.c]));
-    const meals = db.prepare('SELECT COUNT(*) c FROM meal_records').get().c;
+    const meals = (await db.get('SELECT COUNT(*) c FROM meal_records')).c;
     assert.equal(byResult.APPROVED, meals);
     assert.ok(byResult.ALREADY_SERVED >= 6); assert.ok(byResult.INVALID_QR >= 6);
-    assert.ok(db.prepare(`SELECT COUNT(*) c FROM audit_logs WHERE action = 'MEAL_SCAN'`).get().c >= attempts.reduce((a, b) => a + b.c, 0));
+    assert.ok((await db.get(`SELECT COUNT(*) c FROM audit_logs WHERE action = 'MEAL_SCAN'`)).c >= attempts.reduce((a, b) => a + b.c, 0));
   });
 
   test('admin can move the lunch window; scanning follows the new rule', async () => {
@@ -521,7 +522,7 @@ describe('Meal scanning', () => {
     const st = await staff.get('/api/staff/scan/status');
     assert.equal(st.body.current_meal, 'LUNCH');
     await admin.patch('/api/admin/settings').send({ meal_windows: { LUNCH: { start: '11:00', end: '14:00', enabled: true }, DINNER: { start: '18:00', end: '21:00', enabled: true } } });
-    const log = db.prepare(`SELECT * FROM audit_logs WHERE action='SETTINGS_UPDATED' AND reason='Exam week'`).get();
+    const log = (await db.get(`SELECT * FROM audit_logs WHERE action='SETTINGS_UPDATED' AND reason='Exam week'`));
     assert.ok(log);
   });
 
@@ -538,10 +539,10 @@ describe('Meal scanning', () => {
     const r = await staff.get('/api/staff/meals?date=2026-09-09');
     assert.equal(r.status, 200);
     assert.ok(r.body.rows.every((m) => m.meal_date === '2026-09-08'));
-    const cnt = (t) => db.prepare(`SELECT COUNT(*) c FROM meal_records WHERE meal_date='2026-09-08' AND meal_type=?`).get(t).c;
-    assert.equal(r.body.counts.lunch, cnt('LUNCH')); // A, B and the partial-payment student on the 8th
+    const cnt = async (t) => (await db.get(`SELECT COUNT(*) c FROM meal_records WHERE meal_date='2026-09-08' AND meal_type=?`, [t])).c;
+    assert.equal(r.body.counts.lunch, await cnt('LUNCH')); // A, B and the partial-payment student on the 8th
     assert.equal(r.body.counts.lunch, 3);
-    assert.equal(r.body.counts.dinner, cnt('DINNER'));
+    assert.equal(r.body.counts.dinner, await cnt('DINNER'));
   });
 });
 
@@ -553,8 +554,8 @@ describe('Reports and dashboard', () => {
     assert.equal(r.status, 200);
     const sumDue = r.body.rows.reduce((a, x) => a + x.amount_due, 0);
     const sumPaid = r.body.rows.reduce((a, x) => a + x.amount_paid, 0);
-    const dbDue = db.prepare(`SELECT SUM(amount_due) s FROM subscriptions`).get().s;
-    const dbPaid = db.prepare(`SELECT SUM(amount) s FROM payments WHERE status = 'COMPLETED'`).get().s;
+    const dbDue = (await db.get(`SELECT SUM(amount_due) s FROM subscriptions`)).s;
+    const dbPaid = (await db.get(`SELECT SUM(amount) s FROM payments WHERE status = 'COMPLETED'`)).s;
     assert.equal(sumDue, dbDue); assert.equal(sumPaid, dbPaid);
     for (const row of r.body.rows) assert.equal(row.balance, row.amount_due - row.amount_paid);
     const byName = Object.fromEntries(r.body.rows.map((x) => [x.full_name, x]));
@@ -566,8 +567,8 @@ describe('Reports and dashboard', () => {
 
   test('meal report counts match the database', async () => {
     const r = await admin.get('/api/admin/reports/meals?from=2026-09-01&to=2026-09-30');
-    const lunches = db.prepare(`SELECT COUNT(*) c FROM meal_records WHERE meal_type='LUNCH'`).get().c;
-    const dinners = db.prepare(`SELECT COUNT(*) c FROM meal_records WHERE meal_type='DINNER'`).get().c;
+    const lunches = (await db.get(`SELECT COUNT(*) c FROM meal_records WHERE meal_type='LUNCH'`)).c;
+    const dinners = (await db.get(`SELECT COUNT(*) c FROM meal_records WHERE meal_type='DINNER'`)).c;
     assert.equal(r.body.rows.length, lunches + dinners);
     assert.deepEqual(r.body.summary.slice(1).map((x) => x[1]), [lunches, dinners]);
     const lunchOnly = await admin.get('/api/admin/reports/meals?from=2026-09-01&to=2026-09-30&mealType=LUNCH');
@@ -579,8 +580,8 @@ describe('Reports and dashboard', () => {
     const d = r.body.data;
     assert.equal(d.total_due - d.total_revenue, d.total_unpaid);
     assert.equal(d.total_lunches + d.total_dinners, d.total_meals);
-    assert.equal(d.total_meals, db.prepare('SELECT COUNT(*) c FROM meal_records').get().c);
-    assert.equal(d.total_revenue, db.prepare(`SELECT SUM(amount) s FROM payments WHERE status='COMPLETED'`).get().s);
+    assert.equal(d.total_meals, (await db.get('SELECT COUNT(*) c FROM meal_records')).c);
+    assert.equal(d.total_revenue, (await db.get(`SELECT SUM(amount) s FROM payments WHERE status='COMPLETED'`)).s);
   });
 
   test('attendance for a day lists present and absent active students', async () => {
@@ -621,8 +622,8 @@ describe('Reports and dashboard', () => {
     assert.equal(r.status, 200);
     const d = r.body;
     assert.equal(d.meals.lunch_today, 3); assert.equal(d.meals.dinner_today, 1); assert.equal(d.meals.total_today, 4);
-    assert.equal(d.students.active, db.prepare(`SELECT COUNT(*) c FROM students WHERE status='ACTIVE'`).get().c);
-    assert.equal(d.payments.collected, db.prepare(`SELECT SUM(sub.amount_paid) s FROM subscriptions sub JOIN students s ON s.id=sub.student_id WHERE s.status IN ('APPROVED','ACTIVE')`).get().s);
+    assert.equal(d.students.active, (await db.get(`SELECT COUNT(*) c FROM students WHERE status='ACTIVE'`)).c);
+    assert.equal(d.payments.collected, (await db.get(`SELECT SUM(sub.amount_paid) s FROM subscriptions sub JOIN students s ON s.id=sub.student_id WHERE s.status IN ('APPROVED','ACTIVE')`)).s);
     assert.equal(d.charts.meals_by_day.length, 14);
     const day = d.charts.meals_by_day.find((x) => x.date === '2026-09-08');
     assert.deepEqual([day.lunch, day.dinner], [3, 1]);
@@ -639,9 +640,9 @@ describe('Notifications and reminders', () => {
     assert.ok(first.body.due > 0);
     const second = await c.post('/api/admin/notifications/run-reminders');
     assert.equal(second.body.due, 0);
-    const n = db.prepare(`SELECT message FROM notifications WHERE type='PAYMENT_DUE' AND channel='IN_APP' LIMIT 1`).get();
+    const n = (await db.get(`SELECT message FROM notifications WHERE type='PAYMENT_DUE' AND channel='IN_APP' LIMIT 1`));
     assert.match(n.message, /October 2026 meal payment is due in 3 days/);
-    const sms = db.prepare(`SELECT delivery_status FROM notifications WHERE type='PAYMENT_DUE' AND channel='SMS' LIMIT 1`).get();
+    const sms = (await db.get(`SELECT delivery_status FROM notifications WHERE type='PAYMENT_DUE' AND channel='SMS' LIMIT 1`));
     assert.equal(sms.delivery_status, 'MOCK_SENT');
   });
 
@@ -687,7 +688,7 @@ describe('Student portal and security', () => {
   test('malicious input is handled safely', async () => {
     const inj = await admin.get(`/api/admin/students?q=${encodeURIComponent("' OR 1=1; DROP TABLE students; --")}`);
     assert.equal(inj.status, 200); assert.equal(inj.body.rows.length, 0);
-    assert.ok(db.prepare('SELECT COUNT(*) c FROM students').get().c > 0);
+    assert.ok((await db.get('SELECT COUNT(*) c FROM students')).c > 0);
     assert.equal((await admin.get('/api/admin/students/abc')).status, 400);
     assert.equal((await admin.get('/api/admin/students/99999')).status, 404);
     const badJson = await admin.post('/api/admin/payments').set('Content-Type', 'application/json').send('{"broken":');
@@ -715,7 +716,7 @@ describe('Student portal and security', () => {
   });
 
   test('admin cannot deactivate themselves; deactivated staff are signed out', async () => {
-    const me = db.prepare(`SELECT id FROM users WHERE email='admin@test.rw'`).get().id;
+    const me = (await db.get(`SELECT id FROM users WHERE email='admin@test.rw'`)).id;
     assert.equal((await admin.patch(`/api/admin/users/${me}`).send({ is_active: false })).status, 400);
     const u = await admin.post('/api/admin/users').send({ full_name: 'Temp Staff', email: 'temp@test.rw', role: 'STAFF', password: 'Temp@2026x' });
     assert.equal(u.status, 201);
@@ -735,26 +736,28 @@ describe('Student portal and security', () => {
 
 // ------------------------------------------------------------------ DB INTEGRITY
 describe('Database integrity', () => {
-  test('no foreign-key violations and SQLite integrity OK', () => {
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  test('every constraint is validated and no row violates a foreign key', async () => {
+    assert.deepEqual(await db.all(`SELECT conname FROM pg_constraint
+      WHERE connamespace = current_schema()::regnamespace AND NOT convalidated`), []);
+    // Referential integrity: no orphaned references in the busiest relationships.
+    assert.deepEqual(await db.all(`SELECT m.id FROM meal_records m LEFT JOIN students s ON s.id = m.student_id WHERE s.id IS NULL`), []);
+    assert.deepEqual(await db.all(`SELECT p.id FROM payments p LEFT JOIN subscriptions s ON s.id = p.subscription_id WHERE s.id IS NULL`), []);
   });
-  test('stored amount_paid always equals the sum of completed payments', () => {
-    const bad = db.prepare(`SELECT sub.id FROM subscriptions sub LEFT JOIN payments p ON p.subscription_id = sub.id AND p.status = 'COMPLETED'
-      GROUP BY sub.id HAVING sub.amount_paid != COALESCE(SUM(p.amount), 0)`).all();
+  test('stored amount_paid always equals the sum of completed payments', async () => {
+    const bad = (await db.all(`SELECT sub.id FROM subscriptions sub LEFT JOIN payments p ON p.subscription_id = sub.id AND p.status = 'COMPLETED'
+      GROUP BY sub.id HAVING sub.amount_paid != COALESCE(SUM(p.amount), 0)`));
     assert.deepEqual(bad, []);
   });
-  test('no duplicate meals per student/day/type; attendance matches meals', () => {
-    assert.deepEqual(db.prepare(`SELECT student_id, meal_date, meal_type FROM meal_records GROUP BY 1,2,3 HAVING COUNT(*) > 1`).all(), []);
-    const mismatch = db.prepare(`SELECT a.id FROM attendance a WHERE a.lunch_served != EXISTS (SELECT 1 FROM meal_records m WHERE m.student_id=a.student_id AND m.meal_date=a.attend_date AND m.meal_type='LUNCH')
-      OR a.dinner_served != EXISTS (SELECT 1 FROM meal_records m WHERE m.student_id=a.student_id AND m.meal_date=a.attend_date AND m.meal_type='DINNER')`).all();
+  test('no duplicate meals per student/day/type; attendance matches meals', async () => {
+    assert.deepEqual((await db.all(`SELECT student_id, meal_date, meal_type FROM meal_records GROUP BY 1,2,3 HAVING COUNT(*) > 1`)), []);
+    const mismatch = (await db.all(`SELECT a.id FROM attendance a WHERE a.lunch_served != EXISTS (SELECT 1 FROM meal_records m WHERE m.student_id=a.student_id AND m.meal_date=a.attend_date AND m.meal_type='LUNCH')
+      OR a.dinner_served != EXISTS (SELECT 1 FROM meal_records m WHERE m.student_id=a.student_id AND m.meal_date=a.attend_date AND m.meal_type='DINNER')`));
     assert.deepEqual(mismatch, []);
   });
-  test('database refuses a duplicate meal even if code is bypassed', () => {
-    const m = db.prepare('SELECT * FROM meal_records LIMIT 1').get();
-    assert.throws(() => db.prepare(`INSERT INTO meal_records (student_id, meal_date, meal_type, served_at, staff_user_id) VALUES (?, ?, ?, ?, ?)`)
-      .run(m.student_id, m.meal_date, m.meal_type, m.served_at, m.staff_user_id), /UNIQUE/);
-    assert.throws(() => db.prepare(`UPDATE subscriptions SET amount_paid = amount_due + 1 WHERE id = 1`).run(), /CHECK/);
+  test('database refuses a duplicate meal even if code is bypassed', async () => {
+    const m = (await db.get('SELECT * FROM meal_records LIMIT 1'));
+    await assert.rejects(() => db.run(`INSERT INTO meal_records (student_id, meal_date, meal_type, served_at, staff_user_id) VALUES (?, ?, ?, ?, ?)`, [m.student_id, m.meal_date, m.meal_type, m.served_at, m.staff_user_id]), { code: '23505' }); // unique_violation
+    await assert.rejects(() => db.run('UPDATE subscriptions SET amount_paid = amount_due + 1 WHERE id = (SELECT MIN(id) FROM subscriptions)'), { code: '23514' }); // check_violation
   });
 });
 
@@ -770,17 +773,17 @@ describe('Session probe', () => {
 
 describe('QR secret rotation', () => {
   test('an unreadable stored code is replaced automatically, and the old one stops scanning', async () => {
-    const st = db.prepare(`SELECT s.id FROM students s JOIN qr_tokens q ON q.student_id = s.id AND q.revoked_at IS NULL WHERE s.status = 'ACTIVE' LIMIT 1`).get();
+    const st = (await db.get(`SELECT s.id FROM students s JOIN qr_tokens q ON q.student_id = s.id AND q.revoked_at IS NULL WHERE s.status = 'ACTIVE' LIMIT 1`));
     assert.ok(st, 'needs an active student with a live code');
     const before = (await admin.get(`/api/admin/students/${st.id}/qr`)).body;
     // Simulate encryption with a different secret.
-    db.prepare(`UPDATE qr_tokens SET token_enc = 'AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA' WHERE student_id = ? AND revoked_at IS NULL`).run(st.id);
+    await db.run(`UPDATE qr_tokens SET token_enc = 'AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA' WHERE student_id = ? AND revoked_at IS NULL`, [st.id]);
     const after = await admin.get(`/api/admin/students/${st.id}/qr`);
     assert.equal(after.status, 200);
     assert.notEqual(after.body.payload, before.payload);
     assert.match(after.body.image, /^data:image\/png;base64,/);
-    assert.equal(db.prepare(`SELECT COUNT(*) c FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL`).get(st.id).c, 1);
-    const log = db.prepare(`SELECT reason FROM audit_logs WHERE action = 'QR_REGENERATED' AND entity_id = ? ORDER BY id DESC LIMIT 1`).get(String(st.id));
+    assert.equal((await db.get(`SELECT COUNT(*) c FROM qr_tokens WHERE student_id = ? AND revoked_at IS NULL`, [st.id])).c, 1);
+    const log = (await db.get(`SELECT reason FROM audit_logs WHERE action = 'QR_REGENERATED' AND entity_id = ? ORDER BY id DESC LIMIT 1`, [String(st.id)]));
     assert.match(log.reason, /unreadable/);
     const old = await staff.post('/api/staff/scan').send({ payload: before.payload });
     assert.equal(old.body.result, 'INVALID_QR');
@@ -795,9 +798,8 @@ describe('Organizations and platform administration', () => {
 
   before(async () => {
     const systemDb = getSystemDb();
-    systemDb.prepare(`INSERT INTO users (public_id, email, password_hash, role_id, full_name)
-      VALUES ('PLATFORM-TEST', 'platform@test.rw', ?, 1, 'Platform Test Admin')`)
-      .run(hashPassword('Platform@2026'));
+    await systemDb.run(`INSERT INTO users (public_id, email, password_hash, role_id, full_name)
+      VALUES ('PLATFORM-TEST', 'platform@test.rw', ?, 1, 'Platform Test Admin')`, [hashPassword('Platform@2026')]);
     platform = client(app);
     await platform.login('platform@test.rw', 'Platform@2026', 'platform');
   });
@@ -810,8 +812,8 @@ describe('Organizations and platform administration', () => {
     assert.equal(created.status, 201);
     organization = created.body.organization;
     tenantDb = getOrganizationDb(organization);
-    assert.equal(tenantDb.prepare('SELECT COUNT(*) c FROM students').get().c, 0);
-    assert.equal(tenantDb.prepare('SELECT COUNT(*) c FROM meal_plans').get().c, 3);
+    assert.equal((await tenantDb.get('SELECT COUNT(*) c FROM students')).c, 0);
+    assert.equal((await tenantDb.get('SELECT COUNT(*) c FROM meal_plans')).c, 3);
 
     tenantAdmin = client(app);
     await tenantAdmin.login('admin@tenant-b.test', 'TenantB@2026', organization.slug);
@@ -826,7 +828,7 @@ describe('Organizations and platform administration', () => {
     assert.equal(registered.status, 201);
     const tenantStudents = await tenantAdmin.get('/api/admin/students');
     assert.equal(tenantStudents.body.total, 1);
-    const defaultCount = db.prepare('SELECT COUNT(*) c FROM students').get().c;
+    const defaultCount = (await db.get('SELECT COUNT(*) c FROM students')).c;
     assert.ok(defaultCount > 1);
 
     const forcedHeader = await tenantAdmin.get('/api/admin/students').set('X-Organization', 'default');
@@ -846,7 +848,7 @@ describe('Organizations and platform administration', () => {
     assert.equal((await tenantAdmin.post('/api/admin/payment-plans').send({
       month: '2026-12', due_date: '2026-12-20', grace_days: 5,
     })).status, 201);
-    const pending = tenantDb.prepare("SELECT id FROM students WHERE email = 'student99@test.rw'").get();
+    const pending = (await tenantDb.get("SELECT id FROM students WHERE email = 'student99@test.rw'"));
     assert.ok(pending);
     const tenantStudent = client(app);
     await tenantStudent.login('student99@test.rw', 'Student@2026', organization.slug);
@@ -865,7 +867,7 @@ describe('Organizations and platform administration', () => {
     const changedSettings = await platform.patch('/api/admin/settings').set('X-Organization', organization.slug)
       .send({ institution_name: 'Tenant B Dining', reason: 'Platform admin management test.' });
     assert.equal(changedSettings.status, 200);
-    assert.equal(tenantDb.prepare("SELECT value FROM settings WHERE key='institution_name'").get().value, '"Tenant B Dining"');
+    assert.equal((await tenantDb.get("SELECT value FROM settings WHERE key='institution_name'")).value, '"Tenant B Dining"');
     const orgRows = await platform.get('/api/platform/organizations');
     assert.equal(orgRows.body.rows.find((row) => row.id === organization.id).admins, 1);
 
@@ -873,7 +875,7 @@ describe('Organizations and platform administration', () => {
       confirmation: 'wrong-slug', reason: 'Should not clear data.',
     });
     assert.equal(rejectedReset.status, 400);
-    assert.equal(tenantDb.prepare('SELECT COUNT(*) c FROM students').get().c, 1);
+    assert.equal((await tenantDb.get('SELECT COUNT(*) c FROM students')).c, 1);
     const reset = await platform.post(`/api/platform/organizations/${organization.id}/reset`).send({
       confirmation: organization.slug, reason: 'Reset isolated tenant for test.',
     });
@@ -886,13 +888,13 @@ describe('Organizations and platform administration', () => {
     assert.equal(reset.body.deleted.qr_tokens, 1);
     assert.equal(reset.body.deleted.subscriptions, 1);
     assert.equal(reset.body.deleted.student_sessions, 1);
-    assert.equal(tenantDb.prepare('SELECT COUNT(*) c FROM students').get().c, 0);
-    assert.equal(tenantDb.prepare(`SELECT COUNT(*) c FROM users u WHERE u.email='admin@tenant-b.test'`).get().c, 1);
-    assert.equal(tenantDb.prepare('SELECT COUNT(*) c FROM meal_plans').get().c, 3);
-    assert.equal(tenantDb.prepare("SELECT value FROM settings WHERE key='institution_name'").get().value, '"Tenant B Dining"');
+    assert.equal((await tenantDb.get('SELECT COUNT(*) c FROM students')).c, 0);
+    assert.equal((await tenantDb.get(`SELECT COUNT(*) c FROM users u WHERE u.email='admin@tenant-b.test'`)).c, 1);
+    assert.equal((await tenantDb.get('SELECT COUNT(*) c FROM meal_plans')).c, 3);
+    assert.equal((await tenantDb.get("SELECT value FROM settings WHERE key='institution_name'")).value, '"Tenant B Dining"');
     assert.equal((await tenantAdmin.get('/api/admin/students')).status, 200);
     assert.equal((await tenantStudent.get('/api/me/student/overview')).status, 401);
-    assert.equal(getSystemDb().prepare('SELECT COUNT(*) c FROM session_routes WHERE org_id = ?').get(organization.id).c, 1);
+    assert.equal((await getSystemDb().get('SELECT COUNT(*) c FROM session_routes WHERE org_id = ?', [organization.id])).c, 1);
     const auditRows = await platform.get('/api/platform/audit');
     assert.ok(auditRows.body.rows.some((row) => row.action === 'ORGANIZATION_RESET_COMPLETED'));
   });
@@ -904,6 +906,6 @@ describe('Organizations and platform administration', () => {
     const renewed = client(app);
     await renewed.login('admin@tenant-b.test', 'TenantB@2026', organization.slug);
     assert.equal((await renewed.get('/api/admin/students')).status, 200);
-    assert.deepEqual(tenantDb.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.deepEqual(await tenantDb.all(`SELECT conname FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND NOT convalidated`), []);
   });
 });
