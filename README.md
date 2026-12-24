@@ -48,6 +48,27 @@ Render generates `QR_SECRET` for the service. Keep it stable: changing it invali
 
 To start the demo data over, run `npm run seed -- --reset --confirm=org_default`. It empties **only the default organization's schema** and reseeds it; other organizations are not touched. Without `--confirm` it only tells you what it would delete.
 
+### Deploying the full app to Vercel
+
+The repository includes Vercel configuration for the React frontend, serverless Express API, and a daily housekeeping cron. Import this GitHub repository into Vercel with the repository root as the project root; Vercel reads `vercel.json` for the build and routing configuration.
+
+Set these project environment variables in Vercel (Production, and Preview only if previews should access a separate database):
+
+| Variable | Required value |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection URL reachable from Vercel. Keep it private; do not commit it. |
+| `QR_SECRET` | Stable random value of at least 32 characters. |
+| `COOKIE_SECURE` | `true` |
+| `NOTIFY_MODE` | `live` |
+| `APP_URL` | The deployed Vercel URL, for example `https://your-project.vercel.app` |
+| `CRON_SECRET` | A strong random secret used to authenticate the scheduled housekeeping function. |
+| `DB_POOL_MAX` | `2` is a good starting value for serverless connection limits. |
+| `SMTP_URL` or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Configure an email provider so password-reset links can be delivered. |
+
+Use the database provider's externally reachable URL and ensure its network access rules allow Vercel connections. Vercel's Hobby plan supports daily cron jobs; the included schedule runs at 08:00 UTC. An hourly schedule requires a Vercel plan that supports hourly cron runs. Keep `QR_SECRET` unchanged between deployments so issued QR codes remain valid.
+
+Vercel functions are short-lived and may run on separate instances: local filesystem backup exports are not durable there, and in-memory rate limits are per instance rather than shared globally. Use the PostgreSQL provider's backups for durable recovery; before public production use, put a shared rate-limit store or edge rate limiting in front of the API.
+
 ### Demo accounts
 
 | Role | Email | Password |

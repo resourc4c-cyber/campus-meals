@@ -1,39 +1,9 @@
 'use strict';
 const config = require('./config/env');
-const { getSystemDb, getOrganizationDb, runWithDatabase, initDatabase, closeDb, describeTarget } = require('./db');
+const { initDatabase, closeDb, describeTarget } = require('./db');
 const { describeConnectionError } = require('./db/connection');
 const { createApp } = require('./app');
-const payments = require('./services/payments');
-const notifications = require('./services/notifications');
-
-let housekeepingRunning = false;
-
-/** Hourly job for every active organization: refresh bill statuses and send reminders. */
-async function housekeeping() {
-  if (housekeepingRunning) return; // never let a slow run overlap the next one
-  housekeepingRunning = true;
-  try {
-    const activeOrganizations = await getSystemDb().all('SELECT * FROM organizations WHERE is_active ORDER BY created_at, id');
-    for (const organization of activeOrganizations) {
-      try {
-        await runWithDatabase(getOrganizationDb(organization), { organization, platform: false }, async () => {
-          const now = new Date();
-          const changed = await payments.refreshStatuses(now);
-          const r = await notifications.runReminders(now);
-          if (changed || r.due || r.overdue || r.expiring) {
-            console.log(`[jobs:${organization.slug}] statuses updated: ${changed}; reminders due=${r.due} overdue=${r.overdue} expiring=${r.expiring}`);
-          }
-        });
-      } catch (e) {
-        console.error(`[jobs:${organization.slug}] failed: ${e.message}`);
-      }
-    }
-  } catch (e) {
-    console.error(`[jobs] failed: ${e.message}`);
-  } finally {
-    housekeepingRunning = false;
-  }
-}
+const housekeeping = require('./services/housekeeping');
 
 async function main() {
   const migrated = await initDatabase();
